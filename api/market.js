@@ -308,7 +308,7 @@ async function limitEvents() {
   const limitUpOk=!!upRaw,brokenOk=!!brokenRaw;
   // 只有涨停池和炸板池都成功返回时，才计算触板总数与炸板率；
   // 任一接口失败时，不能把缺失数据当作0，也不能用不完整分母计算百分比。
-  const completePools=limitUpOk&&brokenOk;
+  const completePools=limitUpOk&&brokenOk&&upRaw.complete&&brokenRaw.complete;
   const validTouchedCount=completePools?all.length:null;
   const breakRate=completePools&&validTouchedCount?brokenCount/validTouchedCount*100:null;
   const breakTimesKnown=all.some(x=>x.breakCount!==null);
