@@ -140,7 +140,7 @@ function renderStrategyAudit(d){
     const prev=bars.length>=2?bars[bars.length-2]:null,cur=bars.length>=2?bars[bars.length-1]:null;
     const curDate=cur?String(cur.time||"").replace(/\\D/g,"").slice(0,8):"";
     if(!prev||!cur||curDate!==today){
-      candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>日K样本未更新到今日</small></span><span>反包：数据不足</span><span>下探反弹：数据不足</span></div>');
+      candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>实时OHLC不可用，且日K未更新到今日</small></span><span>反包：数据不足</span><span>下探反弹：数据不足</span></div>');
       return;
     }
     const rawVals=[prev.open,prev.close,cur.open,cur.close,cur.high,cur.low];
@@ -158,7 +158,7 @@ function renderStrategyAudit(d){
     if(lowerRebound)pullbackNames.push(x.name);
     const engulfText=engulf?"实体反包候选":prevBear&&curBull?"阳线修复，未覆盖前阴实体":"未形成严格实体反包";
     const pullText=lowerRebound?"低开下探后收复开盘"+(lowerShare===null?"":" · 下影/振幅 "+fmt(lowerShare,0)+"%"):"未同时出现低开、下探与收复";
-    candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+(confirmed?" · 收盘后":" · 盘中K线")+'</small></span><span>'+safe(engulfText)+'</span><span>'+safe(pullText)+'</span></div>');
+    candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+' · '+safe(cur.source||"指数日K")+(cur.intraday?(confirmed?" · 收盘后待确认":" · 盘中候选"):" · 历史K线")+'</small></span><span>'+safe(engulfText)+'</span><span>'+safe(pullText)+'</span></div>');
   });
   $("auditCandleRows").innerHTML=candleRows.length?candleRows.join(""):'<p class="empty-note">四大指数日K数据暂不可用。</p>';
   $("auditEngulf").textContent=engulfNames.length?engulfNames.length+" 个指数出现候选":"未见严格反包";
@@ -168,8 +168,8 @@ function renderStrategyAudit(d){
   const m=d.market||{},up=Number(m.advances),down=Number(m.declines),valid=a.filter(x=>Number.isFinite(Number(x.change))),avg=valid.length===4?valid.reduce((s,x)=>s+Number(x.change),0)/4:null,net=Number.isFinite(up)&&Number.isFinite(down)?up-down:null;
   let decision="条件未形成完整组合，继续观察",detail="当前不输出模拟加仓或减仓结论；需等待收盘K线、完整成交额基准及区间条件。";
   if(ready&&under.length===4){
-    decision="均线防守观察条件偏强";
-    detail="四指数盘中均低于MA5/10/20，但作者条件还涉及前期震荡区间；该位置数据未接入，不能认定完整防守规则触发。";
+    decision="均线防守观察偏强（非卖出信号）";
+    detail="四指数盘中均低于MA5/10/20，但作者条件还涉及前期震荡区间；该位置数据未接入，不能认定完整防守规则触发，更不能据此自动减仓。";
   }else if(net!==null&&avg!==null&&net<0&&avg<0){
     decision="市场广度与指数同步偏弱";
     detail="上涨家数少于下跌家数且四指数平均涨幅为负；AI独立判断为风险观察，不等同作者减仓指令。";
