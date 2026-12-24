@@ -59,3 +59,23 @@
 .volume-method-panel>p{font-size:10px;line-height:1.65}
 @media(max-width:900px){.snapshot-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.flow-diagnosis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.amount-chart-panel{padding:12px}.chart-heading{align-items:flex-start;flex-direction:column}.chart-legend{gap:12px}.snapshot-grid{gap:8px}.snapshot-card{padding:11px}.snapshot-card b{font-size:18px}.snapshot-actions{align-items:flex-start;flex-direction:column}}
+
+
+.strategy-audit-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.strategy-audit-grid .snapshot-card{min-height:126px}
+.strategy-audit-grid label{display:block;font-size:11px;color:var(--muted)}
+.strategy-audit-grid b{display:block;font-size:18px;margin:9px 0 6px;line-height:1.35}
+.strategy-audit-grid small{display:block;font-size:10px;line-height:1.55;color:var(--muted)}
+.strategy-audit-panel,.strategy-decision-panel{margin-top:12px;padding:16px 18px}
+.audit-candle-rows{margin-top:10px}
+.audit-candle-row{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:11px}
+.audit-candle-row b{display:block;font-size:12px}
+.audit-candle-row small{display:block;color:var(--muted);font-size:10px;margin-top:3px;line-height:1.5}
+.audit-candle-row span:last-child{text-align:right}
+.audit-decision{display:block;font-size:20px;margin:13px 0 6px;color:var(--amber)}
+.strategy-decision-panel>p{font-size:12px;line-height:1.65}
+.audit-rule-notes{border-top:1px solid var(--line);margin-top:12px;padding-top:9px}
+.audit-rule-notes p{font-size:10px;line-height:1.7;color:var(--muted);margin:5px 0}
+.audit-rule-notes b{color:#c7d6e9}
+@media(max-width:900px){.strategy-audit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.strategy-audit-grid{gap:8px}.strategy-audit-grid .snapshot-card{padding:12px;min-height:138px}.strategy-audit-grid b{font-size:16px}.strategy-audit-panel,.strategy-decision-panel{padding:12px}.audit-candle-row{grid-template-columns:1fr 1fr;gap:7px}.audit-candle-row span:last-child{grid-column:1/-1;text-align:left}}
