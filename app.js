@@ -368,17 +368,17 @@ $("stockForm").addEventListener("submit",async e=>{
     const d=await api("/api/market?type=stock&code="+encodeURIComponent(code)),q=d.quote;
     const pts=d.intraday||[],vals=pts.map(x=>x.close),vwap=pts.map(x=>x.vwap),vwap30=pts.map(x=>x.vwap30);
     const last=pts[pts.length-1]||{},price=Number(q.price);
-    const sessionValue=Number.isFinite(last.vwap)?last.vwap:null,rollingValue=Number.isFinite(last.vwap30)?last.vwap30:null;
+    const sessionValue=Number.isFinite(d.sessionVwap)?d.sessionVwap:null,rollingValue=Number.isFinite(d.vwap30&&d.vwap30.value)?d.vwap30.value:null;
     const relation=(v)=>v===null?"数据不足":price>v?"现价在线上方":price<v?"现价在线下方":"现价贴近均价";
-    const status30=rollingValue===null?"近30分钟有效样本不足（需30根有效1分钟数据）":relation(rollingValue);
+    const status30=rollingValue===null?"近30分钟有效样本不足（有效 "+(d.vwap30&&d.vwap30.validBars||0)+"/30 根）":relation(rollingValue);
     const statusSession=relation(sessionValue);
     $("stockResult").innerHTML='<h3>'+safe(q.name)+' ('+safe(q.code)+')　'+fmt(q.price)+' <span class="'+cls(q.change)+'">'+pct(q.change)+'</span></h3>'+
       '<p>开盘 / 最高 / 最低：'+fmt(q.open)+' / '+fmt(q.high)+' / '+fmt(q.low)+'</p>'+
       '<p>MA5 / MA10 / MA20：'+fmt(d.mas.ma5)+' / '+fmt(d.mas.ma10)+' / '+fmt(d.mas.ma20)+'</p>'+
-      '<p>累计VWAP：'+fmt(sessionValue)+'（'+safe(statusSession)+'）</p>'+
-      '<p>近30分钟滚动VWAP：'+fmt(rollingValue)+'（'+safe(status30)+'）</p>'+
+      '<p>实时累计VWAP：'+fmt(sessionValue)+'（'+safe(statusSession)+'；'+safe(d.sessionVwapSource||"来源未注明")+'）</p>'+
+      '<p>近30分钟滚动VWAP估算：'+fmt(rollingValue)+'（'+safe(status30)+'）</p>'+
       '<div id="stockChart" style="height:190px"></div>'+
-      '<small>图例：蓝线=1分钟价格；黄虚线=当日累计VWAP；紫虚线=近30分钟滚动VWAP。均为AI盘中观察代理，不是博主原始规则或自动买卖信号。</small>';
+      '<small>图例：蓝线=1分钟价格；黄虚线=分钟K线典型价估算累计均价；紫虚线=近30分钟滚动均价估算。页面文字中的实时累计VWAP优先使用行情快照成交额÷成交量。分钟K线缺少逐笔成交额，估算线不等于精确逐笔VWAP；均不是博主原始规则或自动买卖信号。成交量单位：'+safe(d.volumeUnit||"接口原始单位")+'。</small>';
     if(vals.some(Number.isFinite)){
       const all=vals.concat(vwap,vwap30).filter(Number.isFinite),lo=Math.min(...all),hi=Math.max(...all),span=hi-lo||1;
       const poly=a=>a.map((v,i)=>Number.isFinite(v)?(25+i*745/Math.max(1,a.length-1))+","+(10+(hi-v)*145/span):null).filter(Boolean).join(" ");
