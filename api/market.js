@@ -28,10 +28,18 @@ function parseTencent(text) {
   let m;
   while((m=re.exec(text))!==null){
     const p=m[2].split("~"),code=p[2]||m[1].slice(2);
-    if(p.length<6)continue;
-    const price=n(p[3]),change=n(p[4]),pct=n(p[5]);
-    const prev=price!==null&&change!==null?price-change:null;
-    out[m[1]]={f12:code,f14:p[1]||code,f2:price,f3:pct,f4:change,f5:n(p[6]),f6:n(p[8]),f15:n(p[10]),f16:n(p[11]),f17:n(p[12]),f18:prev};
+    if(p.length<35)continue;
+    // 腾讯完整行情字段：3现价、4昨收、5今开、31涨跌额、32涨跌幅、
+    // 33最高、34最低、36成交量、37成交额（万元）。
+    const price=n(p[3]),prev=n(p[4]),open=n(p[5]);
+    const change=n(p[31])??(price!==null&&prev!==null?price-prev:null);
+    const pct=n(p[32])??(change!==null&&prev!==null&&prev>0?change/prev*100:null);
+    const amountWan=n(p[37]);
+    out[m[1]]={
+      f12:code,f14:p[1]||code,f2:price,f3:pct,f4:change,
+      f5:n(p[36]),f6:amountWan===null?null:amountWan*10000,
+      f15:n(p[33]),f16:n(p[34]),f17:open,f18:prev
+    };
   }
   return out;
 }
