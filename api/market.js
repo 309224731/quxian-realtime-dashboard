@@ -134,32 +134,49 @@ function pctLimit(code,name) {
 }
 const EASTMONEY_FS="m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048";
 const EASTMONEY_FIELDS="f2,f3,f4,f5,f6,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21";
-async function eastmoneyStockPage(page,pageSize=1000) {
+const EASTMONEY_HOSTS=["push2.eastmoney.com","82.push2.eastmoney.com","push2delay.eastmoney.com"];
+async function eastmoneyStockPage(page,pageSize=100,preferredHost=null) {
   const p=new URLSearchParams({
     pn:String(page),pz:String(pageSize),po:"1",np:"1",fltt:"2",invt:"2",fid:"f3",
     fs:EASTMONEY_FS,fields:EASTMONEY_FIELDS,ut:"bd1d9ddb04089700cf9c27f6f7426281"
   });
-  const j=await fetchJson("https://push2.eastmoney.com/api/qt/clist/get?"+p.toString(),"https://quote.eastmoney.com/");
-  const d=j&&j.data;
-  if(!d||d.diff===undefined||d.diff===null)throw new Error("东方财富A股列表响应缺少data.diff");
-  const list=rows(d.diff).map(s=>({
-    f12:String(s.f12||""),f13:n(s.f13),f14:String(s.f14||s.f12||""),
-    f2:n(s.f2),f3:n(s.f3),f4:n(s.f4),f5:n(s.f5),f6:n(s.f6),
-    f8:n(s.f8),f15:n(s.f15),f16:n(s.f16),f17:n(s.f17),f18:n(s.f18)
-  })).filter(s=>/^\d{6}$/.test(s.f12));
-  return {totalReported:n(d.total),rows:list};
+  const hosts=preferredHost?[preferredHost,...EASTMONEY_HOSTS.filter(h=>h!==preferredHost)]:EASTMONEY_HOSTS;
+  let lastError=null;
+  for(const host of hosts){
+    try{
+      const j=await fetchJson("https://"+host+"/api/qt/clist/get?"+p.toString(),"https://quote.eastmoney.com/");
+      const d=j&&j.data;
+      if(!d||d.diff===undefined||d.diff===null)throw new Error(host+" 返回缺少data.diff");
+      const list=rows(d.diff).map(s=>({
+        f12:String(s.f12||""),f13:n(s.f13),f14:String(s.f14||s.f12||""),
+        f2:n(s.f2),f3:n(s.f3),f4:n(s.f4),f5:n(s.f5),f6:n(s.f6),
+        f8:n(s.f8),f15:n(s.f15),f16:n(s.f16),f17:n(s.f17),f18:n(s.f18)
+      })).filter(s=>/^\d{6}$/.test(s.f12));
+      if(n(d.total)>0&&list.length===0)throw new Error(host+" 返回空股票列表");
+      return {totalReported:n(d.total),rows:list,host};
+    }catch(e){lastError=e}
+  }
+  throw new Error("东方财富主站及备用节点均不可用："+(lastError&&lastError.message?lastError.message:"未知错误"));
 }
 async function allAStocks() {
-  const pageSize=1000;
+  // clist接口单页实际条数上限为100，按页码完整遍历，避免误把首屏当全市场。
+  const pageSize=100;
   const first=await eastmoneyStockPage(1,pageSize);
   const reported=first.totalReported!==null?Math.max(first.totalReported,first.rows.length):null;
   const pageCount=reported!==null?Math.max(1,Math.ceil(reported/pageSize)):1;
-  if(pageCount>20)throw new Error("A股列表页数异常，停止采集以避免错误统计");
-  const pageResults=pageCount>1?await Promise.allSettled(
-    Array.from({length:pageCount-1},(_,i)=>eastmoneyStockPage(i+2,pageSize))
-  ):[];
-  const rest=pageResults.filter(x=>x.status==="fulfilled").map(x=>x.value);
-  const failedPages=pageResults.map((x,i)=>x.status==="rejected"?i+2:null).filter(Boolean);
+  if(pageCount>100)throw new Error("A股列表页数异常，停止采集以避免错误统计");
+  const rest=[];
+  const failedPages=[];
+  for(let start=2;start<=pageCount;start+=10){
+    const end=Math.min(pageCount,start+9);
+    const batch=await Promise.allSettled(
+      Array.from({length:end-start+1},(_,i)=>eastmoneyStockPage(start+i,pageSize,first.host))
+    );
+    batch.forEach((x,i)=>{
+      if(x.status==="fulfilled")rest.push(x.value);
+      else failedPages.push(start+i);
+    });
+  }
   const merged=[...first.rows,...rest.flatMap(x=>x.rows)];
   const byCode=new Map();
   for(const s of merged)byCode.set(s.f12,s);
@@ -167,7 +184,7 @@ async function allAStocks() {
   return {
     stocks,totalReported:reported,received:merged.length,unique:stocks.length,
     complete:failedPages.length===0&&reported!==null&&reported>0&&stocks.length>=reported,
-    failedPages,
+    failedPages,host:first.host,
     coveragePercent:reported!==null&&reported>0?Math.min(100,stocks.length/reported*100):null,
     pageCount
   };
@@ -236,7 +253,7 @@ async function overview() {
   const sorted=quoted.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
-    {source:"东方财富沪深北A股列表",ok:!!universe&&universe.complete,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
+    {source:"东方财富沪深北A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.host,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
@@ -256,7 +273,7 @@ async function overview() {
       limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
-    universe:universe?{exchange:"沪深北A股",totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
+    universe:universe?{exchange:"沪深北A股",provider:universe.host,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
     diagnostics,
     notes:{
       stockList:"东方财富沪深A股、创业板、科创板及北交所A股分页列表；按接口total核对覆盖率，B股及基金不在股票类型筛选内，ST单独统计。",
