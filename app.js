@@ -41,7 +41,7 @@ function renderLimitEvents(e){
   $("eventBreakTimes").textContent=e.breakTimes===null||e.breakTimes===undefined?"--":Number(e.breakTimes).toLocaleString()+" 次";
   $("eventSource").textContent=(e.ok?"● ":"● 部分可用 · ")+(e.date||"交易日未知")+" · "+(e.source||"东方财富");
   $("eventSource").style.color=e.ok?"#27c58b":"#e9b45c";
-  if(!e.streakAvailable)$("ladderRows").innerHTML='<p class="empty-note">涨停池未返回可核验的 lbc 连板字段，暂不生成梯队。</p>';
+  if(!e.streakAvailable)$("ladderRows").innerHTML='<p class="empty-note">涨停池未返回可核验的连板天数字段，暂不生成梯队。</p>';
   else if(!Array.isArray(e.ladder)||!e.ladder.length)$("ladderRows").innerHTML='<p class="empty-note">当前交易日暂无涨停梯队记录。</p>';
   else $("ladderRows").innerHTML=e.ladder.slice().sort((a,b)=>b.streak-a.streak).map(x=>'<div class="ladder-row"><b>'+Number(x.streak)+'板</b><span>'+Number(x.count).toLocaleString()+' 只</span><i style="width:'+Math.max(4,Math.min(100,100*x.count/Math.max(1,...e.ladder.map(z=>z.count))))+'%"></i></div>').join("");
   eventStockRows("brokenList",e.brokenStocks||[],"broken");
