@@ -271,7 +271,7 @@ function normalizeEastmoneyStock(item,poolType) {
   return {
     code,name,board:boardOf({f12,f14}),isST:isSTStock({f14}),
     price:n(item.p)===null?null:n(item.p)/100,
-    change:n(item.zdp),streak:n(item.lbc),
+    change:n(item.zdp),streak:n(item.lbc)??n(item.zttj&&item.zttj.days),
     streakDays:n(item.zttj&&item.zttj.days),streakCount:n(item.zttj&&item.zttj.ct),
     firstSealTime:eastmoneyTime(item.fbt),lastSealTime:eastmoneyTime(item.lbt),
     sealAmount:n(item.fund),amount:n(item.amount),turnoverRate:n(item.hs),
@@ -322,7 +322,7 @@ async function limitEvents() {
       limitUp:{ok:limitUpOk,total:upRaw&&upRaw.total,received:up.length,error:upResult.status==="rejected"?errInfo(upResult.reason):null},
       broken:{ok:brokenOk,total:brokenRaw&&brokenRaw.total,received:broken.length,error:brokenResult.status==="rejected"?errInfo(brokenResult.reason):null}
     },
-    note:"连板高度使用东方财富涨停池lbc字段；炸板股数按东财炸板池及涨停池zbc字段去重统计。数据源可能延迟或限流，非交易日可能无当日股池。"
+    note:"连板高度优先使用东方财富涨停池lbc字段，字段缺失时回退到zttj.days（连续涨停天数）；炸板股数按东财炸板池及涨停池zbc字段去重统计。数据源可能延迟或限流，非交易日可能无当日股池。"
   };
 }
 function hasNoPriceLimit(s) {
