@@ -68,6 +68,42 @@ function parseTencentKline(arr) {
     time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6]),pct:null
   })).filter(x=>x.close!==null);
 }
+
+async function tencentMinute(symbol,limit=240) {
+  const hosts=["https://ifzq.gtimg.cn","https://web.ifzq.gtimg.cn"];
+  let lastError=null;
+  for(const host of hosts){
+    try{
+      const url=host+"/appstock/app/kline/mkline?param="+encodeURIComponent(symbol+",m1,,"+limit);
+      const j=await fetchJson(url,"https://gu.qq.com/");
+      const d=j&&j.data&&j.data[symbol];
+      const arr=d&&(d.m1||d.kline_m1);
+      if(Array.isArray(arr)&&arr.length){
+        const points=arr.map(p=>({time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6])})).filter(x=>x.close!==null);
+        if(points.length)return points;
+      }
+      lastError=new Error("腾讯分钟K线响应中没有m1数据: "+symbol);
+    }catch(e){lastError=e}
+  }
+  try{
+    const j=await fetchJson("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code="+encodeURIComponent(symbol)+"&r=0.1","https://gu.qq.com/");
+    const d=j&&j.data&&j.data[symbol];
+    const obj=d&&d.data;
+    const arr=Array.isArray(obj)?obj:obj&&Array.isArray(obj.data)?obj.data:[];
+    if(arr.length){
+      let lastVol=0,lastAmount=0;
+      const points=arr.map(line=>{
+        const p=String(line).trim().split(/\\s+/);
+        const vol=n(p[2])||0,amount=n(p[3])||0;
+        const point={time:p[0],open:n(p[1]),close:n(p[1]),high:n(p[1]),low:n(p[1]),volume:Math.max(0,vol-lastVol),amount:Math.max(0,amount-lastAmount)};
+        lastVol=vol;lastAmount=amount;return point;
+      }).filter(x=>x.close!==null);
+      if(points.length)return points;
+    }
+    throw new Error("腾讯分时接口未返回分钟数组: "+symbol);
+  }catch(e){throw new Error("分钟数据暂不可用: "+(lastError&&lastError.message?lastError.message:"mkline失败")+"；minute/query: "+(e&&e.message?e.message:String(e)))}
+}
+
 async function tencentKline(symbol,period,limit) {
   const url="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="+encodeURIComponent(symbol+","+period+",,,"+limit+",qfq");
   const j=await fetchJson(url,"https://gu.qq.com/");
@@ -109,7 +145,7 @@ async function probe() {
   const tests=await Promise.all([
     probeOne("腾讯实时指数报价",async()=>Object.values(await tencentQuote(IDX.map(x=>x.symbol)))),
     probeOne("腾讯历史日K",()=>tencentKline("sh000001","day",5)),
-    probeOne("腾讯分钟K线",()=>tencentKline("sh000001","m1",10)),
+    probeOne("腾讯分钟K线mkline",()=>tencentMinute("sh000001",10)),
     probeOne("新浪实时指数报价",async()=>Object.values(await sinaIndexQuote())),
     probeOne("新浪A股列表",()=>sinaStockList())
   ]);
@@ -158,7 +194,7 @@ async function stockDetail(code) {
   const symbol=/^(6|9)/.test(c)?"sh"+c:"sz"+c;
   const [quotes,minute,daily]=await Promise.all([
     tencentQuote([symbol]),
-    tencentKline(symbol,"m1",240),
+    tencentMinute(symbol,240),
     tencentKline(symbol,"day",60)
   ]);
   const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
@@ -178,7 +214,7 @@ export default async function handler(req,res) {
       const secid=String(req.query.secid||"1.000001");
       const item=IDX.find(x=>x.secid===secid);
       if(!item)return res.status(400).json({error:"无效指数代码"});
-      const points=await tencentKline(item.symbol,"m1",240);
+      const points=await tencentMinute(item.symbol,240);
       return res.status(200).json({secid,points,timestamp:new Date().toISOString(),source:"腾讯财经"});
     }
     if(type==="stock")return res.status(200).json(await stockDetail(req.query.code));
