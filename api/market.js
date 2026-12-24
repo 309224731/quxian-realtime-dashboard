@@ -213,25 +213,35 @@ async function allAStocks() {
     provider:"新浪财经",coveragePercent,pageCount
   };
 }
+function boardOf(s) {
+  const code=String(s.f12||"");
+  if(/^(300|301)/.test(code))return "创业板";
+  if(/^(688|689)/.test(code))return "科创板";
+  if(/^(4|8|92)/.test(code))return "北交所";
+  return "主板";
+}
 function isSTStock(s) {
-  return /\bST\b|\*ST/i.test(String(s.f14||"").replace(/\s/g,""));
+  const name=String(s.f14||"").replace(/\s/g,"").toUpperCase();
+  return /^(?:\*?ST|S\*ST)/.test(name);
 }
 function hasNoPriceLimit(s) {
   return /^[NC]/i.test(String(s.f14||"").trim());
 }
 function stockLimitPct(s) {
-  const code=String(s.f12||""),name=String(s.f14||"").toUpperCase();
-  if(isSTStock(s))return 5;
-  if(/^(300|301|688|689)/.test(code))return 20;
-  if(/^(4|8|92)/.test(code))return 30;
+  if(hasNoPriceLimit(s))return null;
+  const board=boardOf(s);
+  if(isSTStock(s))return board==="主板"?5:board==="北交所"?30:20;
+  if(board==="创业板"||board==="科创板")return 20;
+  if(board==="北交所")return 30;
   return 10;
 }
 function hitPriceLimit(s,direction) {
-  const price=s.f2,previous=s.f18;
-  if(price===null||previous===null||previous<=0||hasNoPriceLimit(s))return false;
-  const ratio=stockLimitPct(s)/100;
+  const price=s.f2,previous=s.f18,limit=stockLimitPct(s);
+  if(price===null||previous===null||previous<=0||limit===null)return false;
+  const ratio=limit/100;
   const target=Math.round(previous*(direction>0?1+ratio:1-ratio)*100)/100;
-  return Math.abs(price-target)<=0.011 && (direction>0?s.f3>0:s.f3<0);
+  const actual=Math.round(price*100)/100;
+  return actual===target && (direction>0?s.f3>0:s.f3<0);
 }
 async function probeOne(name,fn) {
   const started=Date.now();
@@ -274,6 +284,17 @@ async function overview() {
   for(const s of quoted)amount+=s.f6||0;
   const limitUpStocks=quoted.filter(s=>hitPriceLimit(s,1)).sort((a,b)=>(b.f6||0)-(a.f6||0));
   const limitDownStocks=quoted.filter(s=>hitPriceLimit(s,-1)).sort((a,b)=>(b.f6||0)-(a.f6||0));
+  const boardNames=["主板","创业板","科创板","北交所"];
+  const boardStats=boardNames.map(board=>{
+    const listed=stocks.filter(s=>boardOf(s)===board);
+    const valid=quoted.filter(s=>boardOf(s)===board);
+    const b=tally(valid);
+    return {board,listedTotal:listed.length,quoteValidCount:valid.length,advances:b.advances,declines:b.declines,unchanged:b.unchanged,amountYi:valid.reduce((sum,s)=>sum+(s.f6||0),0)/1e8,limitUp:limitUpStocks.filter(s=>boardOf(s)===board).length,limitDown:limitDownStocks.filter(s=>boardOf(s)===board).length};
+  });
+  const limitUpByBoard=boardNames.map(board=>({board,count:limitUpStocks.filter(s=>boardOf(s)===board).length}));
+  const limitDownByBoard=boardNames.map(board=>({board,count:limitDownStocks.filter(s=>boardOf(s)===board).length}));
+  const stListedTotal=stocks.filter(isSTStock).length;
+  const noLimitCount=stocks.filter(hasNoPriceLimit).length;
   const sorted=quoted.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
@@ -293,18 +314,20 @@ async function overview() {
       listCoveragePercent:universe?universe.coveragePercent:0,
       quoteCoveragePercent:universe&&universe.totalReported>0?Math.min(100,quoted.length/universe.totalReported*100):0,
       quoteValidCount:quoted.length,suspendedCount:universe?Math.max(0,universe.unique-quoted.length):0,
-      stTotal:stStocks.length,stAdvances:stBreadth.advances,stDeclines:stBreadth.declines,stUnchanged:stBreadth.unchanged,
+      stTotal:stStocks.length,stListedTotal,stAdvances:stBreadth.advances,stDeclines:stBreadth.declines,stUnchanged:stBreadth.unchanged,
       nonStTotal:nonStStocks.length,nonStAdvances:nonStBreadth.advances,nonStDeclines:nonStBreadth.declines,
-      amountYi:amount/1e8,limitUp:limitUpStocks.length,limitDown:limitDownStocks.length,
-      limitUpStocks:limitUpStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
-      limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
+      amountYi:amount/1e8,limitUp:limitUpStocks.length,limitDown:limitDownStocks.length,noLimitCount,
+      limitUpByBoard,limitDownByBoard,boardStats,
+      limitUpStocks:limitUpStocks.map(s=>({code:s.f12,name:s.f14,board:boardOf(s),isST:isSTStock(s),limitPct:stockLimitPct(s),change:s.f3,price:s.f2,amount:s.f6})),
+      limitDownStocks:limitDownStocks.map(s=>({code:s.f12,name:s.f14,board:boardOf(s),isST:isSTStock(s),limitPct:stockLimitPct(s),change:s.f3,price:s.f2,amount:s.f6})),
+      limitEstimateNote:"按板块及风险警示规则、昨收价和当前报价估算；不代表盘中曾触板记录，炸板需分钟级全市场历史数据。",
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
     universe:universe?{exchange:"沪深京A股",provider:universe.provider,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,missingCount:universe.missingCount,duplicateCount:universe.duplicateCount,pages:universe.pageCount,failedPages:universe.failedPages,failedPageErrors:universe.failedPageErrors}:null,
     diagnostics,
     notes:{
       stockList:"新浪财经Market_Center沪深京A股列表接口（node=hs_a），按总数接口核对分页覆盖率；列表按A股节点筛选，B股及基金不纳入，ST单独统计。",
-      limits:"按ST 5%、主板10%、创业板/科创板20%、北交所30%及昨收价四舍五入计算；N/C前缀无涨跌幅限制新股不计入涨跌停。特殊停复牌、风险警示及交易规则变化仍需核验。",
+      limits:"主板ST按5%、创业板/科创板ST按20%、北交所ST按30%；非ST主板10%、创业板/科创板20%、北交所30%。按昨收价四舍五入及当前报价估算，N/C前缀无涨跌幅限制新股不计入。特殊停复牌及交易规则变化仍需核验。",
       amount:"成交额汇总仅统计成功返回且有有效报价的A股；盘中与昨日同一时刻基准尚未接入，不计算盘中同比。",
       streak:"连板高度需要逐股历史日K及每日涨跌停规则核验，本接口不直接推断连板。"
     }
