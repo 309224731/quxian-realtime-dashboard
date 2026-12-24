@@ -172,7 +172,7 @@ function renderVolumeDiagnosis(d,clock,complete,prev){
   else if(!prev)detail="尚无前序有记录日的同一时刻基准；保持观察，不推断放量或缩量。";
   $("volumeState").textContent=state;
   $("volumeDetail").textContent=detail;
-  $("volumeMethod").textContent="AI观察假设：同期成交额变化≥+10%记为明显放量，≤−10%记为明显缩量；该阈值仅用于盘中同刻比较，不等同作者原始日线规则。成交额代表成交活跃度，不代表净流入/净流出。";
+  $("volumeMethod").textContent="作者原始观点（资料库核验摘录）：11月28日、12月22日视频均提及单日成交额较前一日放大≥10%，并需结合指定K线或指数区间条件；并非单独的买卖信号。AI观察假设：本图将±10%用于盘中同刻比较，仅作辅助观察，不等同作者原始日线规则。成交额代表成交活跃度，不代表净流入/净流出。";
 }
 function renderIntradaySnapshotComparison(d,clock,complete,items){
   const m=d.market||{},now=Number(m.amountYi),coverage=Number(m.quoteCoveragePercent);
