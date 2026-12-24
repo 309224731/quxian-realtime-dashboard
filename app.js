@@ -33,8 +33,8 @@ function renderLimitEvents(e){
     return;
   }
   $("eventLimitUp").textContent=Number(e.limitUpCount||0).toLocaleString()+" 只";
-  $("eventFirst").textContent=Number(e.firstBoardCount||0).toLocaleString()+" 只";
-  $("eventMulti").textContent=Number(e.multiBoardCount||0).toLocaleString()+" 只";
+  $("eventFirst").textContent=e.firstBoardCount===null||e.firstBoardCount===undefined?"--":Number(e.firstBoardCount).toLocaleString()+" 只";
+  $("eventMulti").textContent=e.multiBoardCount===null||e.multiBoardCount===undefined?"--":Number(e.multiBoardCount).toLocaleString()+" 只";
   $("eventMax").textContent=e.maxStreak===null||e.maxStreak===undefined?"--":Number(e.maxStreak)+" 板";
   $("eventBroken").textContent=Number(e.brokenCount||0).toLocaleString()+" 只";
   $("eventBreakRate").textContent=e.breakRate===null||e.breakRate===undefined?"--":fmt(e.breakRate,1)+"%";
@@ -45,7 +45,7 @@ function renderLimitEvents(e){
   else if(!Array.isArray(e.ladder)||!e.ladder.length)$("ladderRows").innerHTML='<p class="empty-note">当前交易日暂无涨停梯队记录。</p>';
   else $("ladderRows").innerHTML=e.ladder.slice().sort((a,b)=>b.streak-a.streak).map(x=>'<div class="ladder-row"><b>'+Number(x.streak)+'板</b><span>'+Number(x.count).toLocaleString()+' 只</span><i style="width:'+Math.max(4,Math.min(100,100*x.count/Math.max(1,...e.ladder.map(z=>z.count))))+'%"></i></div>').join("");
   eventStockRows("brokenList",e.brokenStocks||[],"broken");
-  eventStockRows("eventLimitUpList",(e.limitUpStocks||[]).filter(x=>x.streak===null||x.streak>=2),"ladder");
+  eventStockRows("eventLimitUpList",(e.limitUpStocks||[]).filter(x=>x.streak!==null&&x.streak>=2),"ladder");
   $("eventNote").textContent=e.note||"东方财富事件池数据仅作盘中监控，接口可能延迟、限流；非交易日可能无当日股池。炸板率按炸板股票数/去重后的触板股票数计算，开板次数仅在源端返回zbc字段时汇总。";
 }
 function breadth(m){const ok=Number(m.total)>0;$("up").textContent=ok?Number(m.advances||0).toLocaleString():"--";$("down").textContent=ok?Number(m.declines||0).toLocaleString():"--";$("flat").textContent=ok?Number(m.unchanged||0).toLocaleString():"--";const t=Math.max(1,(m.advances||0)+(m.declines||0)+(m.unchanged||0));$("upbar").style.width=ok?100*m.advances/t+"%":"0%";$("flatbar").style.width=ok?100*m.unchanged/t+"%":"0%";$("downbar").style.width=ok?100*m.declines/t+"%":"0%";$("limits").textContent=ok?Number(m.limitUp||0).toLocaleString()+" / "+Number(m.limitDown||0).toLocaleString():"-- / --";$("stStats").textContent=ok?("ST "+m.stTotal+"只：涨 "+m.stAdvances+" / 跌 "+m.stDeclines+" / 平 "+m.stUnchanged):"--";$("count").textContent=ok?Number(m.quoteValidCount||m.total).toLocaleString()+" / "+Number(m.listedTotal||m.total).toLocaleString():"--";$("coverage").textContent=ok?fmt(m.listCoveragePercent??m.coveragePercent,1)+"%":"--";$("quoteCoverage").textContent=ok?fmt(m.quoteCoveragePercent,1)+"%":"--";$("amount").textContent=ok?fmt(m.amountYi,0)+" 亿元":"--";$("stListed").textContent=ok?Number(m.stListedTotal||0).toLocaleString()+" 只":"--";$("noLimit").textContent=ok?Number(m.noLimitCount||0).toLocaleString()+" 只":"--";$("limitEstimateNote").textContent=m.limitEstimateNote||"涨跌停为估算值，需结合交易规则核验";boardRows("boardStats",m.boardStats);limitRows("limitUpList",m.limitUpStocks);limitRows("limitDownList",m.limitDownStocks)}
