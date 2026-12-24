@@ -132,8 +132,6 @@ function pctLimit(code,name) {
   if(/^(4|8|92)/.test(c)) return 30;
   return 10;
 }
-const EASTMONEY_FS="m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048";
-const EASTMONEY_FIELDS="f2,f3,f4,f5,f6,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21";
 const SINA_LIST_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
 const SINA_COUNT_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount";
 async function sinaStockPage(page,pageSize=100) {
@@ -154,7 +152,7 @@ async function sinaStockPage(page,pageSize=100) {
       f15:n(s.high),f16:n(s.low),f17:n(s.open),f18:n(s.settlement),
       symbol:String(s.symbol||"")
     };
-  }).filter(s=>/^\\d{6}$/.test(s.f12));
+  }).filter(s=>/^\d{6}$/.test(s.f12));
   return list;
 }
 async function allAStocks() {
