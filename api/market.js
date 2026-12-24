@@ -560,16 +560,20 @@ async function stockDetail(code) {
   const c=String(code||"").replace(/\D/g,"");
   if(c.length!==6)throw new Error("请输入6位A股代码");
   const symbol=/^(6|9)/.test(c)?"sh"+c:"sz"+c;
-  const [quotes,minute,daily]=await Promise.all([
+  const [quoteResult,minuteResult,dailyResult]=await Promise.allSettled([
     tencentQuote([symbol]),
     tencentMinute(symbol,240),
     tencentKline(symbol,"day",60)
   ]);
+  if(quoteResult.status!=="fulfilled")throw quoteResult.reason;
+  const quotes=quoteResult.value;
   const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
+  const minute=minuteResult.status==="fulfilled"?minuteResult.value:[];
+  const daily=dailyResult.status==="fulfilled"?dailyResult.value:[];
   const multiplier=volumeShareMultiplier(symbol);
   let amount=0,volumeShares=0;
   const intraday=minute.map((x,i)=>{
-    const barShares=(Number.isFinite(x.volume)&&x.volume>0)?x.volume*multiplier:0;
+    const barShares=Number.isFinite(x.volume)&&x.volume>0?x.volume*multiplier:0;
     amount+=Number.isFinite(x.amount)&&x.amount>0?x.amount:0;
     volumeShares+=barShares;
     const window=minute.slice(Math.max(0,i-29),i+1);
@@ -587,16 +591,24 @@ async function stockDetail(code) {
   const quoteVwap=Number.isFinite(q.f6)&&q.f6>0&&quoteVolumeShares>0?q.f6/quoteVolumeShares:null;
   const valid30=minute.slice(-30).filter(p=>Number.isFinite(p.amount)&&p.amount>0&&Number.isFinite(p.volume)&&p.volume>0).length;
   const safeName=String(q.f14||"").trim();
-  const name=safeName&&!/\uFFFD|[?]{2,}/.test(safeName)?safeName:c;
+  const name=safeName&&!safeName.includes("\uFFFD")&&!/[?]{2,}/.test(safeName)?safeName:c;
   return {
     quote:{code:q.f12,name,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
     intraday,sessionVwap:quoteVwap??(last?last.vwap:null),
-    sessionVwapSource:quoteVwap!==null?"腾讯实时成交额/成交量":"分钟K线典型价估算",
+    sessionVwapSource:quoteVwap!==null?"腾讯实时成交额/成交量":last?"分钟K线典型价估算":"数据不足",
     vwap30:{value:last?last.vwap30:null,windowMinutes:30,validBars:valid30,ready:!!(last&&last.vwap30!==null),source:"分钟K线典型价×成交量估算"},
     volumeUnit:multiplier===1?"股":"手",
-    mas:mas(daily),timestamp:new Date().toISOString()
+    mas:mas(daily),
+    diagnostics:{
+      minuteAvailable:minuteResult.status==="fulfilled",
+      minuteError:minuteResult.status==="rejected"?errInfo(minuteResult.reason):null,
+      dailyAvailable:dailyResult.status==="fulfilled",
+      dailyError:dailyResult.status==="rejected"?errInfo(dailyResult.reason):null
+    },
+    timestamp:new Date().toISOString()
   };
 }
+
 export default async function handler(req,res) {
   res.setHeader("Cache-Control","no-store, max-age=0");
   res.setHeader("Content-Type","application/json; charset=utf-8");
