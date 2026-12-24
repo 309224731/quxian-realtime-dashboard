@@ -73,7 +73,7 @@ async function tencentMinute(symbol,limit=240) {
   const onlyLatestSession=points=>{
     if(!points.length)return points;
     const stamp=String(points[points.length-1].time||"");
-    if(!/^\\d{8}/.test(stamp))return points;
+    if(!/^\d{8}/.test(stamp))return points;
     const day=stamp.slice(0,8);
     return points.filter(p=>String(p.time||"").startsWith(day));
   };
@@ -100,7 +100,7 @@ async function tencentMinute(symbol,limit=240) {
     if(arr.length){
       let lastVol=0,lastAmount=0;
       const points=arr.map(line=>{
-        const p=String(line).trim().split(/\\s+/);
+        const p=String(line).trim().split(/\s+/);
         const vol=n(p[2])||0,amount=n(p[3])||0;
         const point={time:p[0],open:n(p[1]),close:n(p[1]),high:n(p[1]),low:n(p[1]),volume:Math.max(0,vol-lastVol),amount:Math.max(0,amount-lastAmount)};
         lastVol=vol;lastAmount=amount;return point;
@@ -146,7 +146,7 @@ async function eastmoneyStockPage(page,pageSize=1000) {
     f12:String(s.f12||""),f13:n(s.f13),f14:String(s.f14||s.f12||""),
     f2:n(s.f2),f3:n(s.f3),f4:n(s.f4),f5:n(s.f5),f6:n(s.f6),
     f8:n(s.f8),f15:n(s.f15),f16:n(s.f16),f17:n(s.f17),f18:n(s.f18)
-  })).filter(s=>/^\\d{6}$/.test(s.f12));
+  })).filter(s=>/^\d{6}$/.test(s.f12));
   return {total:n(d.total)||list.length,rows:list};
 }
 async function allAStocks() {
@@ -170,7 +170,7 @@ async function allAStocks() {
   };
 }
 function isSTStock(s) {
-  return /\\bST\\b|\\*ST/i.test(String(s.f14||"").replace(/\\s/g,""));
+  return /\bST\b|\*ST/i.test(String(s.f14||"").replace(/\s/g,""));
 }
 function hasNoPriceLimit(s) {
   return /^[NC]/i.test(String(s.f14||"").trim());
@@ -264,7 +264,7 @@ async function overview() {
   };
 }
 async function stockDetail(code) {
-  const c=String(code||"").replace(/\\D/g,"");
+  const c=String(code||"").replace(/\D/g,"");
   if(c.length!==6)throw new Error("请输入6位A股代码");
   const symbol=/^(6|9)/.test(c)?"sh"+c:"sz"+c;
   const [quotes,minute,daily]=await Promise.all([
