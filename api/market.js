@@ -152,7 +152,7 @@ async function sinaStockPage(page,pageSize=100,expectedRows=null) {
       f15:n(s.high),f16:n(s.low),f17:n(s.open),f18:n(s.settlement),
       symbol:String(s.symbol||"")
     };
-  }).filter(s=>/^\\d{6}$/.test(s.f12));
+  }).filter(s=>/^\d{6}$/.test(s.f12));
   if(expectedRows!==null&&list.length!==expectedRows){
     throw new Error("新浪A股列表第"+page+"页行数不完整，预期"+expectedRows+"，实际"+list.length);
   }
