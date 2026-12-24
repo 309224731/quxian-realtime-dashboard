@@ -134,59 +134,55 @@ function pctLimit(code,name) {
 }
 const EASTMONEY_FS="m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048";
 const EASTMONEY_FIELDS="f2,f3,f4,f5,f6,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21";
-const EASTMONEY_HOSTS=["push2.eastmoney.com","82.push2.eastmoney.com","push2delay.eastmoney.com"];
-async function eastmoneyStockPage(page,pageSize=100,preferredHost=null) {
-  const p=new URLSearchParams({
-    pn:String(page),pz:String(pageSize),po:"1",np:"1",fltt:"2",invt:"2",fid:"f3",
-    fs:EASTMONEY_FS,fields:EASTMONEY_FIELDS,ut:"bd1d9ddb04089700cf9c27f6f7426281"
+const SINA_LIST_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
+const SINA_COUNT_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount";
+async function sinaStockPage(page,pageSize=100) {
+  const params=new URLSearchParams({
+    page:String(page),num:String(pageSize),sort:"symbol",asc:"1",node:"hs_a",symbol:"",_s_r_a:"page"
   });
-  const hosts=preferredHost?[preferredHost,...EASTMONEY_HOSTS.filter(h=>h!==preferredHost)]:EASTMONEY_HOSTS;
-  let lastError=null;
-  for(const host of hosts){
-    try{
-      const j=await fetchJson("https://"+host+"/api/qt/clist/get?"+p.toString(),"https://quote.eastmoney.com/");
-      const d=j&&j.data;
-      if(!d||d.diff===undefined||d.diff===null)throw new Error(host+" 返回缺少data.diff");
-      const list=rows(d.diff).map(s=>({
-        f12:String(s.f12||""),f13:n(s.f13),f14:String(s.f14||s.f12||""),
-        f2:n(s.f2),f3:n(s.f3),f4:n(s.f4),f5:n(s.f5),f6:n(s.f6),
-        f8:n(s.f8),f15:n(s.f15),f16:n(s.f16),f17:n(s.f17),f18:n(s.f18)
-      })).filter(s=>/^\d{6}$/.test(s.f12));
-      if(n(d.total)>0&&list.length===0)throw new Error(host+" 返回空股票列表");
-      return {totalReported:n(d.total),rows:list,host};
-    }catch(e){lastError=e}
-  }
-  throw new Error("东方财富主站及备用节点均不可用："+(lastError&&lastError.message?lastError.message:"未知错误"));
+  const url=SINA_LIST_API+"?"+params.toString();
+  const text=await fetchText(url,"https://vip.stock.finance.sina.com.cn/mkt/");
+  let data;
+  try{data=JSON.parse(text)}catch(e){throw new Error("新浪A股列表第"+page+"页返回非JSON内容")}
+  if(!Array.isArray(data))throw new Error("新浪A股列表第"+page+"页格式异常");
+  const list=data.map(s=>{
+    const code=String(s.code||String(s.symbol||"").replace(/^(sh|sz|bj)/i,""));
+    const name=String(s.name||code);
+    return {
+      f12:code,f14:name,f2:n(s.trade),f3:n(s.changepercent),f4:n(s.pricechange),
+      f5:n(s.volume),f6:n(s.amount),f8:n(s.turnoverratio),
+      f15:n(s.high),f16:n(s.low),f17:n(s.open),f18:n(s.settlement),
+      symbol:String(s.symbol||"")
+    };
+  }).filter(s=>/^\\d{6}$/.test(s.f12));
+  return list;
 }
 async function allAStocks() {
-  // clist接口单页实际条数上限为100，按页码完整遍历，避免误把首屏当全市场。
+  const countText=await fetchText(SINA_COUNT_API+"?node=hs_a","https://vip.stock.finance.sina.com.cn/mkt/");
+  const reported=Number(String(countText).replace(/[^0-9]/g,""));
+  if(!Number.isFinite(reported)||reported<1000)throw new Error("新浪A股总数接口返回异常："+String(countText).slice(0,80));
   const pageSize=100;
-  const first=await eastmoneyStockPage(1,pageSize);
-  const reported=first.totalReported!==null?Math.max(first.totalReported,first.rows.length):null;
-  const pageCount=reported!==null?Math.max(1,Math.ceil(reported/pageSize)):1;
-  if(pageCount>100)throw new Error("A股列表页数异常，停止采集以避免错误统计");
-  const rest=[];
-  const failedPages=[];
-  for(let start=2;start<=pageCount;start+=10){
-    const end=Math.min(pageCount,start+9);
-    const batch=await Promise.allSettled(
-      Array.from({length:end-start+1},(_,i)=>eastmoneyStockPage(start+i,pageSize,first.host))
-    );
-    batch.forEach((x,i)=>{
-      if(x.status==="fulfilled")rest.push(x.value);
-      else failedPages.push(start+i);
+  const pageCount=Math.ceil(reported/pageSize);
+  if(pageCount>100)throw new Error("新浪A股列表页数异常，停止采集");
+  const pages=[1,...Array.from({length:pageCount-1},(_,i)=>i+2)];
+  const stocks=[],failedPages=[];
+  // 分批并发请求，避免单次高并发触发源站限流。
+  for(let start=0;start<pages.length;start+=20){
+    const batchPages=pages.slice(start,start+20);
+    const batch=await Promise.allSettled(batchPages.map(p=>sinaStockPage(p,pageSize)));
+    batch.forEach((result,i)=>{
+      if(result.status==="fulfilled")stocks.push(...result.value);
+      else failedPages.push(batchPages[i]);
     });
   }
-  const merged=[...first.rows,...rest.flatMap(x=>x.rows)];
   const byCode=new Map();
-  for(const s of merged)byCode.set(s.f12,s);
-  const stocks=[...byCode.values()];
+  for(const s of stocks)byCode.set(s.f12,s);
+  const uniqueStocks=[...byCode.values()];
+  const coveragePercent=Math.min(100,uniqueStocks.length/reported*100);
   return {
-    stocks,totalReported:reported,received:merged.length,unique:stocks.length,
-    complete:failedPages.length===0&&reported!==null&&reported>0&&stocks.length>=reported,
-    failedPages,host:first.host,
-    coveragePercent:reported!==null&&reported>0?Math.min(100,stocks.length/reported*100):null,
-    pageCount
+    stocks:uniqueStocks,totalReported:reported,received:stocks.length,unique:uniqueStocks.length,
+    complete:failedPages.length===0&&uniqueStocks.length===reported,
+    failedPages,provider:"新浪财经",coveragePercent,pageCount
   };
 }
 function isSTStock(s) {
@@ -220,7 +216,7 @@ async function probe() {
     probeOne("腾讯历史日K",()=>tencentKline("sh000001","day",5)),
     probeOne("腾讯分钟K线mkline",()=>tencentMinute("sh000001",10)),
     probeOne("新浪实时指数报价",async()=>Object.values(await sinaIndexQuote())),
-    probeOne("东方财富沪深北A股分页列表",async()=>{const d=await allAStocks();return d.stocks;})
+    probeOne("新浪沪深京A股分页列表",async()=>{const d=await allAStocks();return d.stocks;})
   ]);
   return {timestamp:new Date().toISOString(),tests};
 }
@@ -238,7 +234,7 @@ async function overview() {
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
     return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(daily)}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily)};
   });
-  const quoted=stocks.filter(s=>s.f2!==null&&s.f3!==null);
+  const quoted=stocks.filter(s=>s.f2!==null&&s.f2>0&&s.f3!==null);
   const stStocks=quoted.filter(isSTStock),nonStStocks=quoted.filter(s=>!isSTStock(s));
   const tally=a=>({
     advances:a.filter(s=>s.f3>0).length,
@@ -253,12 +249,12 @@ async function overview() {
   const sorted=quoted.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
-    {source:"东方财富沪深北A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.host,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
+    {source:"新浪沪深京A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.provider,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
   const completeUniverse=indexCount===4&&universe&&universe.complete&&quoted.length;
-  const status=completeUniverse?(universe.host==="push2delay.eastmoney.com"?"delayed":"online"):indexCount||quoted.length?"partial":"offline";
+  const status=completeUniverse?"online":indexCount||quoted.length?"partial":"offline";
   return {
     status,timestamp:new Date().toISOString(),source:quoteResult&&quoteResult.source,
     indexes,
@@ -274,10 +270,10 @@ async function overview() {
       limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
-    universe:universe?{exchange:"沪深北A股",provider:universe.host,delayed:universe.host==="push2delay.eastmoney.com",totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
+    universe:universe?{exchange:"沪深京A股",provider:universe.provider,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
     diagnostics,
     notes:{
-      stockList:"东方财富沪深A股、创业板、科创板及北交所A股分页列表；按接口total核对覆盖率，B股及基金不在股票类型筛选内，ST单独统计。",
+      stockList:"新浪财经Market_Center沪深京A股列表接口（node=hs_a），按总数接口核对分页覆盖率；列表按A股节点筛选，B股及基金不纳入，ST单独统计。",
       limits:"按ST 5%、主板10%、创业板/科创板20%、北交所30%及昨收价四舍五入计算；N/C前缀无涨跌幅限制新股不计入涨跌停。特殊停复牌、风险警示及交易规则变化仍需核验。",
       amount:"成交额汇总仅统计成功返回且有有效报价的A股；盘中与昨日同一时刻基准尚未接入，不计算盘中同比。",
       streak:"连板高度需要逐股历史日K及每日涨跌停规则核验，本接口不直接推断连板。"
@@ -305,7 +301,7 @@ export default async function handler(req,res) {
   try{
     const type=String(req.query.type||"overview");
     if(type==="probe")return res.status(200).json(await probe());
-    if(type==="overview"){const d=await overview();return res.status(d.status==="online"||d.status==="delayed"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       const item=IDX.find(x=>x.secid===secid);
