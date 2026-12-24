@@ -133,13 +133,6 @@ function mas(a) {
   const c=a.map(x=>x.close).filter(Number.isFinite);
   return {ma5:c.length>=5?avg(c.slice(-5)):null,ma10:c.length>=10?avg(c.slice(-10)):null,ma20:c.length>=20?avg(c.slice(-20)):null};
 }
-function pctLimit(code,name) {
-  const s=String(name||"").toUpperCase(),c=String(code||"");
-  if(s.includes("ST")||s.includes("退")) return 5;
-  if(/^(300|301|688|689)/.test(c)) return 20;
-  if(/^(4|8|92)/.test(c)) return 30;
-  return 10;
-}
 const SINA_LIST_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
 const SINA_COUNT_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount";
 async function sinaStockPage(page,pageSize=100,expectedRows=null) {
