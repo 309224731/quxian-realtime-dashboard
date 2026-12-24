@@ -26,6 +26,19 @@
 <article class="panel"><h2>连板股明细</h2><p>按连板高度排序，展示前20只。</p><div id="eventLimitUpList"><p class="empty-note">等待涨停池数据</p></div></article>
 <article class="panel"><h2>数据口径与状态</h2><p id="eventNote" class="data-note">连板和炸板数据尚未接入。</p><p class="data-note">昨日同期成交额仍需独立历史快照，暂不计算盘中同比。</p><p class="data-note">模拟交易：只记录观察，不连接券商，不自动下单。</p></article>
 </section>
+<div class="heading"><div><h2>昨日涨停反馈与连板晋级</h2><p>以昨日完整涨停池为样本，核对今日涨幅、开盘溢价与连板晋级</p></div><small id="previousFeedbackSource">等待历史样本</small></div>
+<section class="event-metrics feedback-metrics">
+<article><label>昨日涨停股</label><b id="prevLimitCount">--</b><small>上一交易日完整涨停池</small></article>
+<article><label>今日涨幅均值</label><b id="prevAvgReturn">--</b><small>相对昨日收盘价</small></article>
+<article><label>今日涨幅中位数</label><b id="prevMedianReturn">--</b><small>降低极端值影响</small></article>
+<article><label>今日上涨占比</label><b id="prevPositiveRate">--</b><small>有效匹配样本中上涨比例</small></article>
+<article><label>开盘溢价均值</label><b id="prevOpenPremium">--</b><small>今日开盘相对昨日收盘</small></article>
+<article><label>行情匹配覆盖率</label><b id="prevCoverage">--</b><small>已匹配有效报价 / 昨日涨停股</small></article>
+</section>
+<section class="columns event-panels feedback-panels">
+<article class="panel"><h2>连板晋级率</h2><p>昨日首板晋级二板、昨日二板晋级三板；只统计已核验结果。</p><div id="promotionRows" class="promotion-rows"><p class="empty-note">等待历史样本与今日涨停池</p></div></article>
+<article class="panel"><h2>昨日涨停股今日表现</h2><p>展示当前涨幅领先与落后样本，不构成个股推荐。</p><div id="previousStockRows"><p class="empty-note">等待有效行情匹配</p></div></article>
+</section>
 <div class="heading"><div><h2>待接入的盘中历史数据</h2><p>只对缺少可靠历史基准的项目保留待接入状态</p></div></div>
 <section class="strategies"><article><label>昨日同期成交额</label><b class="warn">尚未接入</b><p>需要上一交易日同一时刻的全市场成交额快照。</p><small>数据状态 · 不计算伪同比</small></article><article><label>模拟交易</label><b>仅观察模式</b><p>不连接券商，不自动下单；策略信号需先核实数据。</p><small>运行约束 · 只模拟</small></article><article><label>策略历史回测</label><b class="warn">尚未接入</b><p>需要完整复权日线、交易规则和可复现的回测样本。</p><small>数据状态 · 不虚构回测</small></article><article><label>策略信号校验</label><b>独立判断</b><p>博主原始观点、量化假设和AI判断分别展示。</p><small>运行约束 · 不构成交易指令</small></article></section>
 <div class="heading"><div><h2>个股分时观察</h2><p>输入6位A股代码，查看分时价格与VWAP均价线</p></div></div><article class="panel"><form id="stockForm"><label for="stockCode">股票代码</label><input id="stockCode" inputmode="numeric" maxlength="6" placeholder="例如 600519"><button>查询个股</button></form><div id="stockResult">输入代码后查询个股分时与均价线。</div></article>
