@@ -155,16 +155,19 @@ async function allAStocks() {
   const reported=Math.max(first.total,first.rows.length);
   const pageCount=Math.max(1,Math.ceil(reported/pageSize));
   if(pageCount>20)throw new Error("A股列表页数异常，停止采集以避免错误统计");
-  const rest=pageCount>1?await Promise.all(
+  const pageResults=pageCount>1?await Promise.allSettled(
     Array.from({length:pageCount-1},(_,i)=>eastmoneyStockPage(i+2,pageSize))
   ):[];
+  const rest=pageResults.filter(x=>x.status==="fulfilled").map(x=>x.value);
+  const failedPages=pageResults.map((x,i)=>x.status==="rejected"?i+2:null).filter(Boolean);
   const merged=[...first.rows,...rest.flatMap(x=>x.rows)];
   const byCode=new Map();
   for(const s of merged)byCode.set(s.f12,s);
   const stocks=[...byCode.values()];
   return {
     stocks,totalReported:reported,received:merged.length,unique:stocks.length,
-    complete:reported>0&&stocks.length>=reported,
+    complete:failedPages.length===0&&reported>0&&stocks.length>=reported,
+    failedPages,
     coveragePercent:reported>0?Math.min(100,stocks.length/reported*100):0,
     pageCount
   };
@@ -233,7 +236,7 @@ async function overview() {
   const sorted=quoted.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
-    {source:"东方财富沪深北A股列表",ok:!!universe&&universe.complete,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
+    {source:"东方财富沪深北A股列表",ok:!!universe&&universe.complete,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
@@ -253,7 +256,7 @@ async function overview() {
       limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
-    universe:universe?{exchange:"沪深北A股",totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount}:null,
+    universe:universe?{exchange:"沪深北A股",totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
     diagnostics,
     notes:{
       stockList:"东方财富沪深A股、创业板、科创板及北交所A股分页列表；按接口total核对覆盖率，B股及基金不在股票类型筛选内，ST单独统计。",
