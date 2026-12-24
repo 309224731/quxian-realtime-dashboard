@@ -1,36 +1,79 @@
-const EAST = "https://push2.eastmoney.com/api/qt/";
-const UT = "bd1d9ddb04089700cf9c27f6f7426281";
 const IDX = [
-  {secid:"1.000001",name:"上证指数"},
-  {secid:"0.399001",name:"深证成指"},
-  {secid:"0.399006",name:"创业板指"},
-  {secid:"1.000688",name:"科创50"}
+  {secid:"1.000001",symbol:"sh000001",name:"上证指数"},
+  {secid:"0.399001",symbol:"sz399001",name:"深证成指"},
+  {secid:"0.399006",symbol:"sz399006",name:"创业板指"},
+  {secid:"1.000688",symbol:"sh000688",name:"科创50"}
 ];
-const FIELDS = "f1,f2,f3,f4,f5,f6,f7,f8,f12,f13,f14,f15,f16,f17,f18,f124";
-const FIELDS2 = "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61";
-const n = v => Number.isFinite(Number(v)) ? Number(v) : null;
+const n = v => v!==null && v!==undefined && v!=="" && Number.isFinite(Number(v)) ? Number(v) : null;
 const rows = d => Array.isArray(d) ? d : d && typeof d === "object" ? Object.values(d) : [];
 function errInfo(e) {
   return {message:e&&e.message?e.message:String(e),code:e&&e.cause&&e.cause.code?e.cause.code:null};
 }
-async function get(url) {
-  const r = await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 QuxianRealtime/1.0","Referer":"https://quote.eastmoney.com/"}});
-  if (!r.ok) throw new Error("行情源HTTP " + r.status);
-  return r.json();
+async function fetchText(url, referer) {
+  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://finance.qq.com/"},signal:AbortSignal.timeout(6500)});
+  const body=await r.text();
+  if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).hostname);
+  return body;
 }
-async function quote(secids) {
-  const p = new URLSearchParams({fltt:"2",invt:"2",secids:secids.join(","),fields:FIELDS,ut:UT});
-  const j = await get(EAST + "ulist.np/get?" + p);
-  return rows(j && j.data && j.data.diff);
+async function fetchJson(url, referer) {
+  const text=await fetchText(url,referer);
+  try{return JSON.parse(text)}catch(e){throw new Error("行情接口返回的不是有效JSON")}
 }
-function parseKline(s) {
-  const p=String(s).split(",");
-  return {time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6]),pct:n(p[8])};
+function tencentSymbols(codes) {
+  return codes.map(c=>/^(6|9)/.test(c)?"sh"+c:"sz"+c);
 }
-async function kline(secid,klt,limit) {
-  const p=new URLSearchParams({secid,klt:String(klt),fqt:"0",lmt:String(limit),end:"20500101",iscca:"1",fields1:"f1,f2,f3,f4,f5,f6",fields2:FIELDS2});
-  const j=await get("https://push2his.eastmoney.com/api/qt/stock/kline/get?"+p);
-  return j && j.data && Array.isArray(j.data.klines) ? j.data.klines.map(parseKline) : [];
+function parseTencent(text) {
+  const out={};
+  const re=/v_(?:s_)?(sh\\d{6}|sz\\d{6})="([^"]*)"/g;
+  let m;
+  while((m=re.exec(text))!==null){
+    const p=m[2].split("~"),code=p[2]||m[1].slice(2);
+    if(p.length<6)continue;
+    const price=n(p[3]),change=n(p[4]),pct=n(p[5]);
+    const prev=price!==null&&change!==null?price-change:null;
+    out[m[1]]={f12:code,f14:p[1]||code,f2:price,f3:pct,f4:change,f5:n(p[6]),f6:n(p[8]),f15:null,f16:null,f17:null,f18:prev};
+  }
+  return out;
+}
+async function tencentQuote(symbols) {
+  const body=await fetchText("https://qt.gtimg.cn/q="+symbols.join(","),"https://gu.qq.com/");
+  return parseTencent(body);
+}
+async function sinaIndexQuote() {
+  const body=await fetchText("https://hq.sinajs.cn/list=sh000001,sz399001,sz399006,sh000688","https://finance.sina.com.cn/");
+  const out={};
+  const re=/hq_str_(sh\\d{6}|sz\\d{6})="([^"]*)"/g;
+  let m;
+  while((m=re.exec(body))!==null){
+    const p=m[2].split(","),code=m[1].slice(2),price=n(p[1]),change=n(p[2]);
+    out[m[1]]={f12:code,f14:p[0]||code,f2:price,f3:n(p[3]),f4:change,f18:price!==null&&change!==null?price-change:null};
+  }
+  return out;
+}
+async function getIndexQuotes() {
+  let primaryError=null;
+  try{
+    const q=await tencentQuote(IDX.map(x=>x.symbol));
+    if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"腾讯财经",fallback:false};
+    primaryError="腾讯返回指数数据不完整";
+  }catch(e){primaryError=errInfo(e)}
+  const q=await sinaIndexQuote();
+  if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"新浪财经",fallback:true,primaryError};
+  throw new Error("腾讯和新浪指数报价均不可用");
+}
+function parseTencentKline(arr) {
+  return rows(arr).map(p=>({
+    time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6]),pct:null
+  })).filter(x=>x.close!==null);
+}
+async function tencentKline(symbol,period,limit) {
+  const url="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param="+encodeURIComponent(symbol+","+period+",,,"+limit+",qfq");
+  const j=await fetchJson(url,"https://gu.qq.com/");
+  const d=j&&j.data&&j.data[symbol];
+  if(!d)throw new Error("腾讯K线无数据: "+symbol);
+  const keys=period==="day"?["qfqday","day","hfqday"]:["m1","m5"];
+  for(const key of keys)if(Array.isArray(d[key])&&d[key].length)return parseTencentKline(d[key]);
+  throw new Error("腾讯K线格式暂不支持: "+symbol+" "+period);
 }
 const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
 function mas(a) {
@@ -44,90 +87,98 @@ function pctLimit(code,name) {
   if(/^(4|8|92)/.test(c)) return 30;
   return 10;
 }
-
-async function probeOne(name,url,headers={}) {
+async function sinaStockList() {
+  const p=new URLSearchParams({node:"hs_a",sort:"changepercent",asc:"0",page:"1",num:"5000"});
+  const data=await fetchJson("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?"+p,"https://vip.stock.finance.sina.com.cn/");
+  if(!Array.isArray(data))throw new Error("新浪股票列表格式异常");
+  return data.map(s=>({
+    f12:s.code||String(s.symbol||"").slice(-6),f14:s.name||s.code,
+    f2:n(s.trade),f3:n(s.changepercent),f4:n(s.pricechange),
+    f5:n(s.volume),f6:n(s.amount),f15:n(s.high),f16:n(s.low),
+    f17:n(s.open),f18:n(s.settlement)
+  })).filter(s=>s.f2!==null&&s.f3!==null);
+}
+async function probeOne(name,fn) {
   const started=Date.now();
-  try {
-    const r=await fetch(url,{headers,signal:AbortSignal.timeout(4500)});
-    const body=await r.text();
-    return {source:name,ok:r.ok,httpStatus:r.status,bytes:body.length,elapsedMs:Date.now()-started,preview:body.slice(0,220)};
-  } catch(e) {
-    return {source:name,ok:false,elapsedMs:Date.now()-started,error:errInfo(e)};
-  }
+  try{const v=await fn();return {source:name,ok:true,elapsedMs:Date.now()-started,rows:Array.isArray(v)?v.length:undefined}}
+  catch(e){return {source:name,ok:false,elapsedMs:Date.now()-started,error:errInfo(e)}}
 }
 async function probe() {
-  const tencentQuote="https://qt.gtimg.cn/q=s_sh000001,s_sz399001,s_sz399006,s_sh000688";
-  const tencentKline="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000001,day,,,5,qfq";
-  const sinaQuote="https://hq.sinajs.cn/list=sh000001,sz399001,sz399006,sh000688";
-  const sinaList="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?node=sh_a&sort=changepercent&asc=0&page=1&num=20";
-  const headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":"https://finance.qq.com/"};
-  const results=await Promise.all([
-    probeOne("腾讯实时指数报价",tencentQuote,headers),
-    probeOne("腾讯历史日K",tencentKline,headers),
-    probeOne("新浪实时指数报价",sinaQuote,{"User-Agent":headers["User-Agent"],"Referer":"https://finance.sina.com.cn/"}),
-    probeOne("新浪A股列表",sinaList,{"User-Agent":headers["User-Agent"],"Referer":"https://vip.stock.finance.sina.com.cn/"})
+  const tests=await Promise.all([
+    probeOne("腾讯实时指数报价",async()=>Object.values(await tencentQuote(IDX.map(x=>x.symbol)))),
+    probeOne("腾讯历史日K",()=>tencentKline("sh000001","day",5)),
+    probeOne("新浪实时指数报价",async()=>Object.values(await sinaIndexQuote())),
+    probeOne("新浪A股列表",()=>sinaStockList())
   ]);
-  return {timestamp:new Date().toISOString(),tests:results};
+  return {timestamp:new Date().toISOString(),tests};
 }
-
 async function overview() {
-  const stockP=new URLSearchParams({pn:"1",pz:"6000",po:"1",np:"1",fid:"f3",ut:UT,fltt:"2",invt:"2",fs:"m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048",fields:"f2,f3,f4,f5,f6,f7,f8,f12,f14,f15,f16,f17,f18"});
   const jobs=await Promise.allSettled([
-    quote(IDX.map(x=>x.secid)),
-    get(EAST+"clist/get?"+stockP),
-    ...IDX.map(x=>kline(x.secid,101,60))
+    getIndexQuotes(),
+    sinaStockList(),
+    ...IDX.map(x=>tencentKline(x.symbol,"day",60))
   ]);
-  const qs=jobs[0].status==="fulfilled"?jobs[0].value:[];
-  const sj=jobs[1].status==="fulfilled"?jobs[1].value:null;
-  const stocks=rows(sj&&sj.data&&sj.data.diff).filter(x=>n(x.f2)!==null&&n(x.f3)!==null);
+  const quoteResult=jobs[0].status==="fulfilled"?jobs[0].value:null;
+  const stocks=jobs[1].status==="fulfilled"?jobs[1].value:[];
   const indexes=IDX.map((it,i)=>{
-    const q=qs.find(x=>String(x.f12)===it.secid.split(".")[1])||qs[i];
+    const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
-    return q?{code:q.f12,name:it.name,price:n(q.f2),change:n(q.f3),changeValue:n(q.f4),...mas(daily)}:{code:it.secid,name:it.name,price:null,change:null,...mas(daily)};
+    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(daily)}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily)};
   });
   let up=0,down=0,flat=0,amount=0,limitUp=0,limitDown=0;
   for(const s of stocks){
-    const p=n(s.f3);
-    if(p>0)up++;else if(p<0)down++;else flat++;
-    amount+=n(s.f6)||0;
+    if(s.f3>0)up++;else if(s.f3<0)down++;else flat++;
+    amount+=s.f6||0;
     const lim=pctLimit(s.f12,s.f14);
-    if(p>=lim-.03)limitUp++;
-    if(p<=-lim+.03)limitDown++;
+    if(s.f3>=lim-.03)limitUp++;
+    if(s.f3<=-lim+.03)limitDown++;
   }
-  const sort=stocks.slice().sort((a,b)=>(n(b.f3)||0)-(n(a.f3)||0));
-  const diagnostics=jobs.map((j,i)=>({source:["指数报价","全市场股票列表","上证日K","深证日K","创业板日K","科创50日K"][i],ok:j.status==="fulfilled",...(j.status==="rejected"?{error:errInfo(j.reason)}:{rows:Array.isArray(j.value)?j.value.length:undefined})}));
-  const status=qs.length&&stocks.length?"online":qs.length||stocks.length?"partial":"offline";
+  const sorted=stocks.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
+  const diagnostics=[
+    {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
+    {source:"新浪A股列表",ok:jobs[1].status==="fulfilled",sampleCount:stocks.length,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
+    ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
+  ];
+  const indexCount=indexes.filter(x=>x.price!==null).length;
+  const status=indexCount===4&&stocks.length?"online":indexCount||stocks.length?"partial":"offline";
   return {
-    status,timestamp:new Date().toISOString(),indexes,
-    market:{advances:up,declines:down,unchanged:flat,total:stocks.length,amountYi:amount/1e8,limitUpApprox:limitUp,limitDownApprox:limitDown,leaders:sort.slice(0,8),laggards:sort.slice(-8).reverse()},
+    status,timestamp:new Date().toISOString(),source:quoteResult&&quoteResult.source,
+    indexes,
+    market:{advances:up,declines:down,unchanged:flat,total:stocks.length,amountYi:amount/1e8,limitUpApprox:limitUp,limitDownApprox:limitDown,leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()},
     diagnostics,
-    notes:{limits:"涨跌停为按常见板块/ST幅度估算，未完整识别新股及特殊交易状态",amount:"成交额为接口返回样本汇总；没有昨日同一时刻基准，不计算盘中同比"}
+    notes:{stockList:"新浪 hs_a 列表接口返回样本；以实际返回条数为统计范围，不冒充全市场总数",limits:"涨跌停为按常见板块/ST幅度估算，未完整识别新股及特殊交易状态",amount:"成交额为当前返回股票样本汇总；没有昨日同一时刻基准，不计算盘中同比"}
   };
 }
 async function stockDetail(code) {
-  const c=String(code||"").replace(/\D/g,"");
+  const c=String(code||"").replace(/\\D/g,"");
   if(c.length!==6)throw new Error("请输入6位A股代码");
-  const secid=(/^(5|6|9)/.test(c)?"1.":"0.")+c;
-  const a=await Promise.all([quote([secid]),kline(secid,1,260),kline(secid,101,60)]);
-  const q=a[0][0];if(!q)throw new Error("未找到该股票行情");
+  const symbol=/^(6|9)/.test(c)?"sh"+c:"sz"+c;
+  const [quotes,minute,daily]=await Promise.all([
+    tencentQuote([symbol]),
+    tencentKline(symbol,"m1",240),
+    tencentKline(symbol,"day",60)
+  ]);
+  const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
   let amount=0,volume=0;
-  const intraday=a[1].map(x=>{amount+=x.amount||0;volume+=x.volume||0;return {...x,vwap:volume>0?amount/(volume*100):null};});
-  return {quote:{code:q.f12,name:q.f14,price:n(q.f2),change:n(q.f3),open:n(q.f17),high:n(q.f15),low:n(q.f16)},intraday,mas:mas(a[2]),timestamp:new Date().toISOString()};
+  const intraday=minute.map(x=>{amount+=x.amount||0;volume+=x.volume||0;return {...x,vwap:volume>0?amount/(volume*100):null};});
+  return {quote:{code:q.f12,name:q.f14,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},intraday,mas:mas(daily),timestamp:new Date().toISOString()};
 }
 export default async function handler(req,res) {
-  res.setHeader("Cache-Control","no-store");
+  res.setHeader("Cache-Control","no-store, max-age=0");
   res.setHeader("Content-Type","application/json; charset=utf-8");
   if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});
-  try {
+  try{
     const type=String(req.query.type||"overview");
     if(type==="probe")return res.status(200).json(await probe());
     if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
-      if(!/^[01]\.\d{6}$/.test(secid))return res.status(400).json({error:"无效指数代码"});
-      return res.status(200).json({secid,points:await kline(secid,1,260),timestamp:new Date().toISOString()});
+      const item=IDX.find(x=>x.secid===secid);
+      if(!item)return res.status(400).json({error:"无效指数代码"});
+      const points=await tencentKline(item.symbol,"m1",240);
+      return res.status(200).json({secid,points,timestamp:new Date().toISOString(),source:"腾讯财经"});
     }
     if(type==="stock")return res.status(200).json(await stockDetail(req.query.code));
     return res.status(400).json({error:"未知请求类型"});
-  } catch(e) {return res.status(502).json({error:errInfo(e)});}
+  }catch(e){return res.status(502).json({error:errInfo(e)});}
 }
