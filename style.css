@@ -38,5 +38,7 @@
 .snapshot-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .snapshot-actions small{color:var(--muted);font-size:10px}
 .snapshot-actions button{padding:8px 12px;font-size:11px;white-space:nowrap}
+.snapshot-buttons{display:flex;align-items:center;gap:8px}
+.snapshot-actions button.secondary{background:var(--panel);border:1px solid var(--line);color:var(--text)}
 @media(max-width:900px){.snapshot-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.snapshot-grid{gap:8px}.snapshot-card{padding:11px}.snapshot-card b{font-size:18px}.snapshot-actions{align-items:flex-start;flex-direction:column}}
