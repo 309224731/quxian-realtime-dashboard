@@ -257,7 +257,8 @@ async function overview() {
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
-  const status=indexCount===4&&universe&&universe.complete&&quoted.length?"online":indexCount||quoted.length?"partial":"offline";
+  const completeUniverse=indexCount===4&&universe&&universe.complete&&quoted.length;
+  const status=completeUniverse?(universe.host==="push2delay.eastmoney.com"?"delayed":"online"):indexCount||quoted.length?"partial":"offline";
   return {
     status,timestamp:new Date().toISOString(),source:quoteResult&&quoteResult.source,
     indexes,
@@ -273,7 +274,7 @@ async function overview() {
       limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
-    universe:universe?{exchange:"沪深北A股",provider:universe.host,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
+    universe:universe?{exchange:"沪深北A股",provider:universe.host,delayed:universe.host==="push2delay.eastmoney.com",totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
     diagnostics,
     notes:{
       stockList:"东方财富沪深A股、创业板、科创板及北交所A股分页列表；按接口total核对覆盖率，B股及基金不在股票类型筛选内，ST单独统计。",
@@ -304,7 +305,7 @@ export default async function handler(req,res) {
   try{
     const type=String(req.query.type||"overview");
     if(type==="probe")return res.status(200).json(await probe());
-    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="overview"){const d=await overview();return res.status(d.status==="online"||d.status==="delayed"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       const item=IDX.find(x=>x.secid===secid);
