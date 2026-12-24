@@ -220,7 +220,7 @@ function isSTStock(s) {
 
 function isAShareCode(code) {
   const c=String(code||"").padStart(6,"0");
-  return /^(?:000|001|002|003|300|301|600|601|603|605|688|689|4\\d{5}|8\\d{5}|92\\d{4})$/.test(c);
+  return /^(?:000|001|002|003|300|301|600|601|603|605|688|689|4\d{5}|8\d{5}|92\d{4})$/.test(c);
 }
 function shanghaiTradeDate() {
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
@@ -236,7 +236,7 @@ function parseJsonOrJsonp(body) {
 function eastmoneyTime(value) {
   if(value===null||value===undefined||value===""||value===0||value==="0")return null;
   const digits=String(Math.trunc(Number(value))).padStart(6,"0");
-  if(!/^\\d{6}$/.test(digits))return null;
+  if(!/^\d{6}$/.test(digits))return null;
   return digits.slice(0,2)+":"+digits.slice(2,4)+":"+digits.slice(4,6);
 }
 async function eastmoneyPool(endpoint,date) {
