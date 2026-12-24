@@ -97,8 +97,15 @@ function shanghaiClock(ts){
   return {date:v.year+"-"+v.month+"-"+v.day,minute:Number(v.hour)*60+Number(v.minute),time:v.hour+":"+v.minute+":"+v.second};
 }
 function isTradingMinute(minute){return (minute>=570&&minute<=690)||(minute>=780&&minute<=900)}
+function normalizeIntradaySnapshot(x){
+  if(!x||typeof x!=="object")return null;
+  const ts=Number(x.ts),amountYi=Number(x.amountYi),coverage=Number(x.quoteCoveragePercent);
+  if(!Number.isFinite(ts)||ts<=0||!Number.isFinite(amountYi)||amountYi<0||!Number.isFinite(coverage)||coverage<0||coverage>100)return null;
+  const clock=shanghaiClock(ts);
+  return {ts,date:clock.date,minuteOfDay:clock.minute,time:clock.time,amountYi,quoteCoveragePercent:coverage,quoteValidCount:Number.isFinite(Number(x.quoteValidCount))?Number(x.quoteValidCount):0,listedTotal:Number.isFinite(Number(x.listedTotal))?Number(x.listedTotal):0,advances:Number.isFinite(Number(x.advances))?Number(x.advances):0,declines:Number.isFinite(Number(x.declines))?Number(x.declines):0,unchanged:Number.isFinite(Number(x.unchanged))?Number(x.unchanged):0};
+}
 function readIntradaySnapshots(){
-  try{const v=JSON.parse(localStorage.getItem(SNAPSHOT_KEY)||"[]");return Array.isArray(v)?v:[]}catch(e){return []}
+  try{const v=JSON.parse(localStorage.getItem(SNAPSHOT_KEY)||"[]");return Array.isArray(v)?v.map(normalizeIntradaySnapshot).filter(Boolean).sort((a,b)=>a.ts-b.ts):[]}catch(e){return []}
 }
 function previousSameTimeSnapshot(items,clock){
   const dates=[...new Set(items.filter(x=>x&&x.date<clock.date&&Number.isFinite(Number(x.amountYi))).map(x=>x.date))].sort().reverse();
@@ -169,6 +176,25 @@ function updateIntradaySnapshots(d){
   }
   renderIntradaySnapshotComparison(d,clock,true,items);
 }
+async function importIntradaySnapshots(file){
+  if(!file)return;
+  if(file.size>5*1024*1024)throw new Error("备份文件超过5MB，请先拆分文件。");
+  const payload=JSON.parse(await file.text());
+  if(!payload||payload.schemaVersion!==1||!Array.isArray(payload.snapshots))throw new Error("备份格式不正确或版本不受支持。");
+  if(payload.snapshots.length>20000)throw new Error("单个备份最多支持20,000条快照。");
+  const incoming=payload.snapshots.map(normalizeIntradaySnapshot).filter(Boolean);
+  if(!incoming.length)throw new Error("备份中没有可识别的有效快照。");
+  const existing=readIntradaySnapshots(),mergedByTs=new Map(existing.map(x=>[x.ts,x]));
+  let added=0;
+  incoming.forEach(x=>{if(!mergedByTs.has(x.ts))added++;mergedByTs.set(x.ts,x)});
+  const cutoff=Date.now()-45*24*60*60*1000;
+  const merged=[...mergedByTs.values()].filter(x=>x.ts>=cutoff).sort((a,b)=>a.ts-b.ts).slice(-16000);
+  try{localStorage.setItem(SNAPSHOT_KEY,JSON.stringify(merged))}catch(e){throw new Error("浏览器本地存储空间不足或权限受限，未能导入。")}
+  $("snapshotStatus").textContent="● 备份导入完成 · 新增 "+added+" 条";
+  $("snapshotStatus").style.color="var(--green)";
+  $("snapshotStorage").textContent="合并后 "+merged.length+" 条 · 保留最近45天 · 仅当前浏览器";
+  $("snapshotNote").textContent="已合并 "+incoming.length+" 条有效备份记录（新增 "+added+" 条），跳过 "+(payload.snapshots.length-incoming.length)+" 条无效记录。下一轮行情刷新后更新同期成交额比较。";
+}
 function exportIntradaySnapshots(){
   const items=readIntradaySnapshots();
   if(!items.length){$("snapshotNote").textContent="当前浏览器还没有可导出的历史快照。";return}
@@ -185,4 +211,6 @@ async function refresh(){try{const d=await api("/api/market?type=overview");upda
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
 $("stockForm").addEventListener("submit",async e=>{e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";try{const d=await api("/api/market?type=stock&code="+encodeURIComponent(code)),q=d.quote;const pts=d.intraday||[],vals=pts.map(x=>x.close).filter(Number.isFinite),vwap=pts.map(x=>x.vwap).filter(Number.isFinite);$("stockResult").innerHTML='<h3>'+safe(q.name)+' ('+safe(q.code)+')　'+fmt(q.price)+' <span class="'+cls(q.change)+'">'+pct(q.change)+'</span></h3><p>开盘 / 最高 / 最低：'+fmt(q.open)+' / '+fmt(q.high)+' / '+fmt(q.low)+'</p><p>MA5 / MA10 / MA20：'+fmt(d.mas.ma5)+' / '+fmt(d.mas.ma10)+' / '+fmt(d.mas.ma20)+'</p><div id="stockChart" style="height:170px"></div><small>价格与VWAP均价线为盘中观察参考，不等同于博主规则的自动确认。</small>';if(vals.length){const all=vals.concat(vwap),lo=Math.min(...all),hi=Math.max(...all),span=hi-lo||1,poly=a=>a.map((v,i)=>(25+i*745/Math.max(1,a.length-1))+","+(10+(hi-v)*145/span)).join(" ");$("stockChart").innerHTML='<svg viewBox="0 0 800 170" width="100%" height="100%"><polyline points="'+poly(vals)+'" fill="none" stroke="#6baeff" stroke-width="2"/><polyline points="'+poly(vwap)+'" fill="none" stroke="#e9b45c" stroke-width="2" stroke-dasharray="5 4"/></svg>'}else $("stockChart").textContent="暂无分时数据"}catch(err){$("stockResult").textContent=err.message}});
 $("exportSnapshots").addEventListener("click",exportIntradaySnapshots);
+$("importSnapshots").addEventListener("click",()=>$("snapshotFile").click());
+$("snapshotFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await importIntradaySnapshots(file)}catch(err){$("snapshotStatus").textContent="备份导入失败";$("snapshotStatus").style.color="var(--amber)";$("snapshotNote").textContent=err.message||"无法读取备份文件。"}finally{e.target.value=""}});
 function clock(){$("clock").textContent=new Date().toLocaleTimeString("zh-CN",{hour12:false})}clock();setInterval(clock,1000);refresh();setInterval(()=>{if(!document.hidden)refresh()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
