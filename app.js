@@ -362,7 +362,34 @@ function draw(el,pts,title){const v=pts.map(x=>Number(x.close)).filter(Number.is
 async function loadChart(code){secid=code;$("chartTitle").textContent=(names[code]||"指数")+" · 分时走势";try{const d=await api("/api/market?type=intraday&secid="+encodeURIComponent(code));draw($("chart"),d.points,names[code]);$("chartTime").textContent="抓取时间："+new Date(d.timestamp).toLocaleTimeString("zh-CN");return true}catch(e){$("chart").textContent=e.message;$("chartTime").textContent="等待下一次自动重试";return false}}
 async function refresh(){try{const d=await api("/api/market?type=overview");updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
-$("stockForm").addEventListener("submit",async e=>{e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";try{const d=await api("/api/market?type=stock&code="+encodeURIComponent(code)),q=d.quote;const pts=d.intraday||[],vals=pts.map(x=>x.close).filter(Number.isFinite),vwap=pts.map(x=>x.vwap).filter(Number.isFinite);$("stockResult").innerHTML='<h3>'+safe(q.name)+' ('+safe(q.code)+')　'+fmt(q.price)+' <span class="'+cls(q.change)+'">'+pct(q.change)+'</span></h3><p>开盘 / 最高 / 最低：'+fmt(q.open)+' / '+fmt(q.high)+' / '+fmt(q.low)+'</p><p>MA5 / MA10 / MA20：'+fmt(d.mas.ma5)+' / '+fmt(d.mas.ma10)+' / '+fmt(d.mas.ma20)+'</p><div id="stockChart" style="height:170px"></div><small>价格与VWAP均价线为盘中观察参考，不等同于博主规则的自动确认。</small>';if(vals.length){const all=vals.concat(vwap),lo=Math.min(...all),hi=Math.max(...all),span=hi-lo||1,poly=a=>a.map((v,i)=>(25+i*745/Math.max(1,a.length-1))+","+(10+(hi-v)*145/span)).join(" ");$("stockChart").innerHTML='<svg viewBox="0 0 800 170" width="100%" height="100%"><polyline points="'+poly(vals)+'" fill="none" stroke="#6baeff" stroke-width="2"/><polyline points="'+poly(vwap)+'" fill="none" stroke="#e9b45c" stroke-width="2" stroke-dasharray="5 4"/></svg>'}else $("stockChart").textContent="暂无分时数据"}catch(err){$("stockResult").textContent=err.message}});
+$("stockForm").addEventListener("submit",async e=>{
+  e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";
+  try{
+    const d=await api("/api/market?type=stock&code="+encodeURIComponent(code)),q=d.quote;
+    const pts=d.intraday||[],vals=pts.map(x=>x.close),vwap=pts.map(x=>x.vwap),vwap30=pts.map(x=>x.vwap30);
+    const last=pts[pts.length-1]||{},price=Number(q.price);
+    const sessionValue=Number.isFinite(last.vwap)?last.vwap:null,rollingValue=Number.isFinite(last.vwap30)?last.vwap30:null;
+    const relation=(v)=>v===null?"数据不足":price>v?"现价在线上方":price<v?"现价在线下方":"现价贴近均价";
+    const status30=rollingValue===null?"近30分钟有效样本不足（需30根有效1分钟数据）":relation(rollingValue);
+    const statusSession=relation(sessionValue);
+    $("stockResult").innerHTML='<h3>'+safe(q.name)+' ('+safe(q.code)+')　'+fmt(q.price)+' <span class="'+cls(q.change)+'">'+pct(q.change)+'</span></h3>'+
+      '<p>开盘 / 最高 / 最低：'+fmt(q.open)+' / '+fmt(q.high)+' / '+fmt(q.low)+'</p>'+
+      '<p>MA5 / MA10 / MA20：'+fmt(d.mas.ma5)+' / '+fmt(d.mas.ma10)+' / '+fmt(d.mas.ma20)+'</p>'+
+      '<p>累计VWAP：'+fmt(sessionValue)+'（'+safe(statusSession)+'）</p>'+
+      '<p>近30分钟滚动VWAP：'+fmt(rollingValue)+'（'+safe(status30)+'）</p>'+
+      '<div id="stockChart" style="height:190px"></div>'+
+      '<small>图例：蓝线=1分钟价格；黄虚线=当日累计VWAP；紫虚线=近30分钟滚动VWAP。均为AI盘中观察代理，不是博主原始规则或自动买卖信号。</small>';
+    if(vals.some(Number.isFinite)){
+      const all=vals.concat(vwap,vwap30).filter(Number.isFinite),lo=Math.min(...all),hi=Math.max(...all),span=hi-lo||1;
+      const poly=a=>a.map((v,i)=>Number.isFinite(v)?(25+i*745/Math.max(1,a.length-1))+","+(10+(hi-v)*145/span):null).filter(Boolean).join(" ");
+      $("stockChart").innerHTML='<svg viewBox="0 0 800 170" width="100%" height="100%">'+
+        '<polyline points="'+poly(vals)+'" fill="none" stroke="#6baeff" stroke-width="2"/>'+
+        '<polyline points="'+poly(vwap)+'" fill="none" stroke="#e9b45c" stroke-width="2" stroke-dasharray="5 4"/>'+
+        '<polyline points="'+poly(vwap30)+'" fill="none" stroke="#b79cff" stroke-width="2" stroke-dasharray="3 4"/>'+
+        '</svg>';
+    }else $("stockChart").textContent="暂无分时数据";
+  }catch(err){$("stockResult").textContent=err.message}
+});
 $("exportSnapshots").addEventListener("click",exportIntradaySnapshots);
 $("importSnapshots").addEventListener("click",()=>$("snapshotFile").click());
 $("snapshotFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await importIntradaySnapshots(file)}catch(err){$("snapshotStatus").textContent="备份导入失败";$("snapshotStatus").style.color="var(--amber)";$("snapshotNote").textContent=err.message||"无法读取备份文件。"}finally{e.target.value=""}});
