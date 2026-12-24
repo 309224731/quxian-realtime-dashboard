@@ -115,9 +115,69 @@ function previousSameTimeSnapshot(items,clock){
   }
   return null;
 }
+function snapshotMinute(x){
+  const p=String(x.time||"").split(":").map(Number);
+  return p.length>=2&&Number.isFinite(p[0])?p[0]*60+(p[1]||0)+(p[2]||0)/60:Number(x.minuteOfDay);
+}
+function snapshotMinuteLabel(v){
+  const h=Math.floor(v/60),m=Math.floor(v%60);
+  return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
+}
+function renderAmountComparisonChart(items,clock,prev){
+  const nowMinute=clock.minute;
+  const current=items.filter(x=>x.date===clock.date&&snapshotMinute(x)>=570&&snapshotMinute(x)<=nowMinute+1).sort((a,b)=>a.ts-b.ts);
+  const previous=prev?items.filter(x=>x.date===prev.date&&snapshotMinute(x)>=570&&snapshotMinute(x)<=nowMinute+1).sort((a,b)=>a.ts-b.ts):[];
+  const el=$("amountCompareChart"),meta=$("amountCompareMeta");
+  if(!el)return;
+  if(current.length<2||previous.length<2){
+    el.innerHTML='<div class="chart-empty">'+(current.length<2?"今日有效快照不足，继续积累中。":"前序有记录日缺少足够的同期样本，暂不能绘制对比曲线。")+'</div>';
+    if(meta)meta.textContent="曲线至少需要两日各有2个有效采样点；仅展示有效覆盖率达标时采集的数据。";
+    return;
+  }
+  const maxAmount=Math.max(1,...current.map(x=>Number(x.amountYi)),...previous.map(x=>Number(x.amountYi)));
+  const x0=58,x1=830,y0=20,y1=194;
+  const x=v=>x0+(Math.max(570,Math.min(900,v))-570)/330*(x1-x0);
+  const y=v=>y1-(Number(v)/maxAmount)*(y1-y0);
+  const path=a=>a.map((p,i)=>(i?"L":"M")+x(snapshotMinute(p)).toFixed(1)+","+y(p.amountYi).toFixed(1)).join(" ");
+  const ticks=[570,660,780,900],tickMarkup=ticks.map(t=>'<line x1="'+x(t)+'" y1="'+y0+'" x2="'+x(t)+'" y2="'+y1+'" stroke="#293b54" stroke-dasharray="3 5"/><text x="'+x(t)+'" y="220" fill="#91a5c0" font-size="11" text-anchor="middle">'+snapshotMinuteLabel(t)+'</text>').join("");
+  const yTicks=[0,maxAmount/2,maxAmount],yMarkup=yTicks.map(v=>'<line x1="'+x0+'" y1="'+y(v)+'" x2="'+x1+'" y2="'+y(v)+'" stroke="#293b54" stroke-dasharray="3 5"/><text x="48" y="'+(y(v)+4)+'" fill="#91a5c0" font-size="10" text-anchor="end">'+fmt(v,0)+'</text>').join("");
+  el.innerHTML='<svg viewBox="0 0 860 238" role="img" aria-label="今日与前序有记录交易日同期累计成交额对比曲线" preserveAspectRatio="none">'+yMarkup+tickMarkup+'<path d="'+path(previous)+'" fill="none" stroke="#e9b45c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="'+path(current)+'" fill="none" stroke="#6baeff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+x(snapshotMinute(current[current.length-1]))+'" cy="'+y(current[current.length-1].amountYi)+'" r="3.5" fill="#6baeff"/><circle cx="'+x(snapshotMinute(previous[previous.length-1]))+'" cy="'+y(previous[previous.length-1].amountYi)+'" r="3.5" fill="#e9b45c"/></svg>';
+  if(meta)meta.textContent="今日 "+current.length+" 个采样点 · "+prev.date+" "+previous.length+" 个采样点 · 单位：亿元 · 横轴为北京时间";
+}
+function renderVolumeDiagnosis(d,clock,complete,prev){
+  const m=d.market||{},indexes=(d.indexes||[]).filter(x=>x&&x.change!==null&&Number.isFinite(Number(x.change)));
+  const validIndexes=indexes.length===4;
+  const avgChange=validIndexes?indexes.reduce((sum,x)=>sum+Number(x.change),0)/4:null;
+  const breadthKnown=Number(m.total)>0&&Number.isFinite(Number(m.advances))&&Number.isFinite(Number(m.declines));
+  const net=breadthKnown?Number(m.advances)-Number(m.declines):null;
+  const now=Number(m.amountYi),coverage=Number(m.quoteCoveragePercent);
+  const delta=complete&&prev&&Number(prev.amountYi)>0&&Math.abs(Number(prev.quoteCoveragePercent)-coverage)<=1.5?(now/Number(prev.amountYi)-1)*100:null;
+  $("volumeDelta").textContent=delta===null?"--":pct(delta);
+  $("volumeDelta").className=delta===null?"":cls(delta);
+  $("volumeIndex").textContent=avgChange===null?"--":pct(avgChange);
+  $("volumeIndex").className=avgChange===null?"":cls(avgChange);
+  $("volumeBreadth").textContent=net===null?"--":(net>0?"+":"")+net.toLocaleString("zh-CN")+" 家";
+  $("volumeBreadth").className=net===null?"":cls(net);
+  let state="数据不足",detail="等待完整的今日快照、前序同刻成交额和四大指数涨跌幅；不生成量价判断。";
+  if(delta!==null&&avgChange!==null){
+    if(delta>=10&&avgChange>0){state="放量上涨 · 进攻候选";detail="同期成交额较前序有记录日增加至少10%，四指数平均涨幅为正；仍需检查市场广度、分时均价线和收盘确认。"}
+    else if(delta>=10&&avgChange<0){state="放量下跌";detail="同期成交额明显增加而四指数平均涨幅为负，属于量增价弱观察；不能仅凭该项判断资金净流出。"}
+    else if(delta<=-10&&avgChange>0){state="缩量上涨 · 反弹候选";detail="同期成交额明显低于前序有记录日，但指数平均涨幅为正；反弹持续性仍需观察。"}
+    else if(delta<=-10&&avgChange<0){state="缩量下跌 · 调整候选";detail="同期成交额减少且指数平均涨幅为负，暂按缩量调整观察；不能据此认定抛压已经结束。"}
+    else{state="量能中性 / 等待确认";detail="同期成交额变化未达到±10%的观察阈值，不强行归类放量或缩量。"}
+    if(net!==null&&avgChange>0&&net<0)detail+=" 另有指数上涨、下跌家数占优的广度背离。";
+    if(net!==null&&avgChange<0&&net>0)detail+=" 另有指数下跌、上涨家数占优的广度背离。";
+  }else if(!complete)detail="本轮行情完整性不足，跳过同期量能比较。";
+  else if(!prev)detail="尚无前序有记录日的同一时刻基准；保持观察，不推断放量或缩量。";
+  $("volumeState").textContent=state;
+  $("volumeDetail").textContent=detail;
+  $("volumeMethod").textContent="AI观察假设：同期成交额变化≥+10%记为明显放量，≤−10%记为明显缩量；该阈值仅用于盘中同刻比较，不等同作者原始日线规则。成交额代表成交活跃度，不代表净流入/净流出。";
+}
 function renderIntradaySnapshotComparison(d,clock,complete,items){
   const m=d.market||{},now=Number(m.amountYi),coverage=Number(m.quoteCoveragePercent);
   const prev=previousSameTimeSnapshot(items,clock);
+  renderAmountComparisonChart(items,clock,prev);
+  renderVolumeDiagnosis(d,clock,complete,prev);
   $("snapshotNow").textContent=Number.isFinite(now)?fmt(now,0)+" 亿元":"--";
   $("snapshotNowTime").textContent="抓取时间 "+clock.date+" "+clock.time+(Number.isFinite(coverage)?" · 报价覆盖 "+fmt(coverage,1)+"%":"");
   $("snapshotPrev").textContent=prev?fmt(prev.amountYi,0)+" 亿元":"--";
