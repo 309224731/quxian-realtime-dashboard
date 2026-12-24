@@ -134,7 +134,7 @@ function pctLimit(code,name) {
 }
 const SINA_LIST_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
 const SINA_COUNT_API="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount";
-async function sinaStockPage(page,pageSize=100) {
+async function sinaStockPage(page,pageSize=100,expectedRows=null) {
   const params=new URLSearchParams({
     page:String(page),num:String(pageSize),sort:"symbol",asc:"1",node:"hs_a",symbol:"",_s_r_a:"page"
   });
@@ -152,8 +152,22 @@ async function sinaStockPage(page,pageSize=100) {
       f15:n(s.high),f16:n(s.low),f17:n(s.open),f18:n(s.settlement),
       symbol:String(s.symbol||"")
     };
-  }).filter(s=>/^\d{6}$/.test(s.f12));
+  }).filter(s=>/^\\d{6}$/.test(s.f12));
+  if(expectedRows!==null&&list.length!==expectedRows){
+    throw new Error("新浪A股列表第"+page+"页行数不完整，预期"+expectedRows+"，实际"+list.length);
+  }
   return list;
+}
+async function sinaStockPageRetry(page,pageSize,expectedRows) {
+  let lastError=null;
+  for(let attempt=1;attempt<=2;attempt++){
+    try{return await sinaStockPage(page,pageSize,expectedRows)}
+    catch(e){
+      lastError=e;
+      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,250));
+    }
+  }
+  throw lastError||new Error("新浪A股列表分页失败");
 }
 async function allAStocks() {
   const countText=await fetchText(SINA_COUNT_API+"?node=hs_a","https://vip.stock.finance.sina.com.cn/mkt/");
@@ -162,25 +176,33 @@ async function allAStocks() {
   const pageSize=100;
   const pageCount=Math.ceil(reported/pageSize);
   if(pageCount>100)throw new Error("新浪A股列表页数异常，停止采集");
-  const pages=[1,...Array.from({length:pageCount-1},(_,i)=>i+2)];
-  const stocks=[],failedPages=[];
-  // 分批并发请求，避免单次高并发触发源站限流。
+  const pages=Array.from({length:pageCount},(_,i)=>i+1);
+  const stocks=[],failedPages=[],failedPageErrors=[];
+  // 分批并发；对行数不足或临时失败的分页自动重试一次。
   for(let start=0;start<pages.length;start+=20){
     const batchPages=pages.slice(start,start+20);
-    const batch=await Promise.allSettled(batchPages.map(p=>sinaStockPage(p,pageSize)));
+    const batch=await Promise.allSettled(batchPages.map(p=>
+      sinaStockPageRetry(p,pageSize,Math.min(pageSize,reported-(p-1)*pageSize))
+    ));
     batch.forEach((result,i)=>{
       if(result.status==="fulfilled")stocks.push(...result.value);
-      else failedPages.push(batchPages[i]);
+      else{
+        failedPages.push(batchPages[i]);
+        failedPageErrors.push({page:batchPages[i],error:errInfo(result.reason)});
+      }
     });
   }
   const byCode=new Map();
   for(const s of stocks)byCode.set(s.f12,s);
   const uniqueStocks=[...byCode.values()];
+  const duplicateCount=Math.max(0,stocks.length-uniqueStocks.length);
+  const missingCount=Math.max(0,reported-uniqueStocks.length);
   const coveragePercent=Math.min(100,uniqueStocks.length/reported*100);
   return {
     stocks:uniqueStocks,totalReported:reported,received:stocks.length,unique:uniqueStocks.length,
     complete:failedPages.length===0&&uniqueStocks.length===reported,
-    failedPages,provider:"新浪财经",coveragePercent,pageCount
+    failedPages,failedPageErrors,duplicateCount,missingCount,
+    provider:"新浪财经",coveragePercent,pageCount
   };
 }
 function isSTStock(s) {
@@ -247,7 +269,7 @@ async function overview() {
   const sorted=quoted.slice().sort((a,b)=>(b.f3||0)-(a.f3||0));
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
-    {source:"新浪沪深京A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.provider,reported:universe&&universe.totalReported,received:universe&&universe.unique,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
+    {source:"新浪沪深京A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.provider,reported:universe&&universe.totalReported,received:universe&&universe.unique,missing:universe&&universe.missingCount,duplicates:universe&&universe.duplicateCount,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,failedPageErrors:universe&&universe.failedPageErrors,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
@@ -258,8 +280,10 @@ async function overview() {
     indexes,
     market:{
       advances:allBreadth.advances,declines:allBreadth.declines,unchanged:allBreadth.unchanged,
-      total:quoted.length,listedTotal:universe?universe.unique:0,totalReported:universe?universe.totalReported:0,
+      total:quoted.length,listedTotal:universe?universe.totalReported:0,totalReported:universe?universe.totalReported:0,
       received:universe?universe.unique:0,coveragePercent:universe?universe.coveragePercent:0,
+      listCoveragePercent:universe?universe.coveragePercent:0,
+      quoteCoveragePercent:universe&&universe.totalReported>0?Math.min(100,quoted.length/universe.totalReported*100):0,
       quoteValidCount:quoted.length,suspendedCount:universe?Math.max(0,universe.unique-quoted.length):0,
       stTotal:stStocks.length,stAdvances:stBreadth.advances,stDeclines:stBreadth.declines,stUnchanged:stBreadth.unchanged,
       nonStTotal:nonStStocks.length,nonStAdvances:nonStBreadth.advances,nonStDeclines:nonStBreadth.declines,
@@ -268,7 +292,7 @@ async function overview() {
       limitDownStocks:limitDownStocks.slice(0,20).map(s=>({code:s.f12,name:s.f14,change:s.f3,price:s.f2,amount:s.f6})),
       leaders:sorted.slice(0,8),laggards:sorted.slice(-8).reverse()
     },
-    universe:universe?{exchange:"沪深京A股",provider:universe.provider,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,pages:universe.pageCount,failedPages:universe.failedPages}:null,
+    universe:universe?{exchange:"沪深京A股",provider:universe.provider,totalReported:universe.totalReported,received:universe.unique,complete:universe.complete,coveragePercent:universe.coveragePercent,missingCount:universe.missingCount,duplicateCount:universe.duplicateCount,pages:universe.pageCount,failedPages:universe.failedPages,failedPageErrors:universe.failedPageErrors}:null,
     diagnostics,
     notes:{
       stockList:"新浪财经Market_Center沪深京A股列表接口（node=hs_a），按总数接口核对分页覆盖率；列表按A股节点筛选，B股及基金不纳入，ST单独统计。",
