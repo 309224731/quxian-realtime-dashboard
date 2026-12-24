@@ -10,6 +10,9 @@ const FIELDS = "f1,f2,f3,f4,f5,f6,f7,f8,f12,f13,f14,f15,f16,f17,f18,f124";
 const FIELDS2 = "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61";
 const n = v => Number.isFinite(Number(v)) ? Number(v) : null;
 const rows = d => Array.isArray(d) ? d : d && typeof d === "object" ? Object.values(d) : [];
+function errInfo(e) {
+  return {message:e&&e.message?e.message:String(e),code:e&&e.cause&&e.cause.code?e.cause.code:null};
+}
 async function get(url) {
   const r = await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 QuxianRealtime/1.0","Referer":"https://quote.eastmoney.com/"}});
   if (!r.ok) throw new Error("行情源HTTP " + r.status);
@@ -46,7 +49,7 @@ async function overview() {
   const jobs=await Promise.allSettled([
     quote(IDX.map(x=>x.secid)),
     get(EAST+"clist/get?"+stockP),
-    ...IDX.map(x=>kline(x.secid,101,60).catch(()=>[]))
+    ...IDX.map(x=>kline(x.secid,101,60))
   ]);
   const qs=jobs[0].status==="fulfilled"?jobs[0].value:[];
   const sj=jobs[1].status==="fulfilled"?jobs[1].value:null;
@@ -66,11 +69,12 @@ async function overview() {
     if(p<=-lim+.03)limitDown++;
   }
   const sort=stocks.slice().sort((a,b)=>(n(b.f3)||0)-(n(a.f3)||0));
+  const diagnostics=jobs.map((j,i)=>({source:["指数报价","全市场股票列表","上证日K","深证日K","创业板日K","科创50日K"][i],ok:j.status==="fulfilled",...(j.status==="rejected"?{error:errInfo(j.reason)}:{rows:Array.isArray(j.value)?j.value.length:undefined})}));
+  const status=qs.length&&stocks.length?"online":qs.length||stocks.length?"partial":"offline";
   return {
-    status:qs.length&&stocks.length?"online":"partial",
-    timestamp:new Date().toISOString(),
-    indexes,
+    status,timestamp:new Date().toISOString(),indexes,
     market:{advances:up,declines:down,unchanged:flat,total:stocks.length,amountYi:amount/1e8,limitUpApprox:limitUp,limitDownApprox:limitDown,leaders:sort.slice(0,8),laggards:sort.slice(-8).reverse()},
+    diagnostics,
     notes:{limits:"涨跌停为按常见板块/ST幅度估算，未完整识别新股及特殊交易状态",amount:"成交额为接口返回样本汇总；没有昨日同一时刻基准，不计算盘中同比"}
   };
 }
@@ -90,7 +94,7 @@ export default async function handler(req,res) {
   if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});
   try {
     const type=String(req.query.type||"overview");
-    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:206).json(d);}
+    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       if(!/^[01]\.\d{6}$/.test(secid))return res.status(400).json({error:"无效指数代码"});
@@ -98,5 +102,5 @@ export default async function handler(req,res) {
     }
     if(type==="stock")return res.status(200).json(await stockDetail(req.query.code));
     return res.status(400).json({error:"未知请求类型"});
-  } catch(e) {return res.status(502).json({error:e&&e.message?e.message:"行情源暂不可用"});}
+  } catch(e) {return res.status(502).json({error:errInfo(e)});}
 }
