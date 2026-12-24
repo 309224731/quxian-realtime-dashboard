@@ -10,7 +10,7 @@ function errInfo(e) {
   return {message:e&&e.message?e.message:String(e),code:e&&e.cause&&e.cause.code?e.cause.code:null};
 }
 async function fetchText(url, referer) {
-  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://finance.qq.com/"},signal:AbortSignal.timeout(6500)});
+  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://finance.qq.com/"},signal:AbortSignal.timeout(3500)});
   const body=await r.text();
   if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).hostname);
   return body;
@@ -29,12 +29,9 @@ function parseTencent(text) {
   while((m=re.exec(text))!==null){
     const p=m[2].split("~"),code=p[2]||m[1].slice(2);
     if(p.length<6)continue;
-    const price=n(p[3]);
-    const isIndex=["sh000001","sz399001","sz399006","sh000688"].includes(m[1]);
-    const prev=isIndex?(price!==null&&n(p[4])!==null?price-n(p[4]):null):n(p[4]);
-    const change=isIndex?n(p[4]):price!==null&&prev!==null?price-prev:null;
-    const pct=isIndex?n(p[5]):price!==null&&prev?((price-prev)/prev*100):null;
-    out[m[1]]={f12:code,f14:p[1]||code,f2:price,f3:pct,f4:change,f5:n(p[6]),f6:n(p[37])??n(p[8]),f15:isIndex?null:n(p[33]),f16:isIndex?null:n(p[34]),f17:isIndex?null:n(p[5]),f18:prev};
+    const price=n(p[3]),change=n(p[4]),pct=n(p[5]);
+    const prev=price!==null&&change!==null?price-change:null;
+    out[m[1]]={f12:code,f14:p[1]||code,f2:price,f3:pct,f4:change,f5:n(p[6]),f6:n(p[8]),f15:n(p[10]),f16:n(p[11]),f17:n(p[12]),f18:prev};
   }
   return out;
 }
@@ -56,13 +53,13 @@ async function sinaIndexQuote() {
 async function getIndexQuotes() {
   let primaryError=null;
   try{
-    const q=await tencentQuote(IDX.map(x=>x.symbol));
-    if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"腾讯财经",fallback:false};
-    primaryError="腾讯返回指数数据不完整";
+    const q=await sinaIndexQuote();
+    if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"新浪财经",fallback:false};
+    primaryError="新浪返回指数数据不完整";
   }catch(e){primaryError=errInfo(e)}
-  const q=await sinaIndexQuote();
-  if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"新浪财经",fallback:true,primaryError};
-  throw new Error("腾讯和新浪指数报价均不可用");
+  const q=await tencentQuote(IDX.map(x=>x.symbol));
+  if(IDX.every(x=>q[x.symbol]&&q[x.symbol].f2!==null))return {quotes:q,source:"腾讯财经",fallback:true,primaryError};
+  throw new Error("新浪和腾讯指数报价均不可用");
 }
 function parseTencentKline(arr) {
   return rows(arr).map(p=>({
