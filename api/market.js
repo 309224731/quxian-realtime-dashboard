@@ -147,13 +147,13 @@ async function eastmoneyStockPage(page,pageSize=1000) {
     f2:n(s.f2),f3:n(s.f3),f4:n(s.f4),f5:n(s.f5),f6:n(s.f6),
     f8:n(s.f8),f15:n(s.f15),f16:n(s.f16),f17:n(s.f17),f18:n(s.f18)
   })).filter(s=>/^\d{6}$/.test(s.f12));
-  return {total:n(d.total)||list.length,rows:list};
+  return {totalReported:n(d.total),rows:list};
 }
 async function allAStocks() {
   const pageSize=1000;
   const first=await eastmoneyStockPage(1,pageSize);
-  const reported=Math.max(first.total,first.rows.length);
-  const pageCount=Math.max(1,Math.ceil(reported/pageSize));
+  const reported=first.totalReported!==null?Math.max(first.totalReported,first.rows.length):null;
+  const pageCount=reported!==null?Math.max(1,Math.ceil(reported/pageSize)):1;
   if(pageCount>20)throw new Error("A股列表页数异常，停止采集以避免错误统计");
   const pageResults=pageCount>1?await Promise.allSettled(
     Array.from({length:pageCount-1},(_,i)=>eastmoneyStockPage(i+2,pageSize))
@@ -166,9 +166,9 @@ async function allAStocks() {
   const stocks=[...byCode.values()];
   return {
     stocks,totalReported:reported,received:merged.length,unique:stocks.length,
-    complete:failedPages.length===0&&reported>0&&stocks.length>=reported,
+    complete:failedPages.length===0&&reported!==null&&reported>0&&stocks.length>=reported,
     failedPages,
-    coveragePercent:reported>0?Math.min(100,stocks.length/reported*100):0,
+    coveragePercent:reported!==null&&reported>0?Math.min(100,stocks.length/reported*100):null,
     pageCount
   };
 }
