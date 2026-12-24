@@ -329,6 +329,83 @@ async function limitEvents() {
     note:"连板高度优先使用东方财富涨停池lbc字段，字段缺失时回退到zttj.days（连续涨停天数）；炸板股数按东财炸板池及涨停池zbc字段去重统计。数据源可能延迟或限流，非交易日可能无当日股池。"
   };
 }
+
+function shiftTradeDate(date,days) {
+  const d=new Date(Date.UTC(Number(date.slice(0,4)),Number(date.slice(4,6))-1,Number(date.slice(6,8))+days));
+  return d.toISOString().slice(0,10).replace(/-/g,"");
+}
+function isWeekdayTradeDate(date) {
+  const d=new Date(Date.UTC(Number(date.slice(0,4)),Number(date.slice(4,6))-1,Number(date.slice(6,8))));
+  const day=d.getUTCDay();
+  return day!==0&&day!==6;
+}
+async function previousTradingLimitUpPool(today) {
+  let lastError=null;
+  for(let offset=1;offset<=14;offset++){
+    const date=shiftTradeDate(today,-offset);
+    if(!isWeekdayTradeDate(date))continue;
+    try{
+      const result=await eastmoneyPool("getTopicZTPool",date);
+      if(result.items.length&&result.complete)return result;
+    }catch(e){
+      lastError=errInfo(e);
+      break;
+    }
+  }
+  return {items:[],total:0,complete:false,date:null,error:lastError};
+}
+function median(values) {
+  if(!values.length)return null;
+  const sorted=values.slice().sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);
+  return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+}
+function previousLimitUpFeedback(previousRaw,currentEvents,stocks,today) {
+  const empty={status:"unavailable",date:null,previousCount:null,matchedCount:0,coveragePercent:null,averageReturn:null,medianReturn:null,positiveRate:null,averageOpenPremium:null,streakCoveragePercent:null,promotion:[],leaders:[],laggards:[],note:"昨日涨停股历史池或今日有效行情暂不可用，不计算溢价率与晋级率。"};
+  if(!previousRaw||!previousRaw.complete||!previousRaw.items||!previousRaw.items.length){
+    return {...empty,error:previousRaw&&previousRaw.error||null,note:"未能取得上一交易日完整涨停池；不使用旧快照或推算值。"};
+  }
+  const previous=previousRaw.items.map(x=>normalizeEastmoneyStock(x,"previous-limit-up"));
+  const quoteMap=new Map((stocks||[]).map(s=>[String(s.f12),s]));
+  const activeToday=!!(currentEvents&&currentEvents.ok&&currentEvents.date===today&&Number(currentEvents.limitUpCount)>0);
+  if(!activeToday){
+    return {...empty,status:"waiting_today",date:previousRaw.date,previousCount:previous.length,streakCoveragePercent:previous.length?previous.filter(x=>x.streak!==null&&x.streak>0).length/previous.length*100:null,note:"已取得上一交易日涨停池；等待今日完整涨停事件池确认后，再计算今日溢价和晋级率，避免非交易日沿用旧行情。"};
+  }
+  const valid=previous.map(x=>{
+    const q=quoteMap.get(x.code);
+    if(!q||q.f2===null||q.f3===null)return null;
+    const openPremium=q.f17!==null&&q.f18!==null&&q.f18>0?(q.f17/q.f18-1)*100:null;
+    return {code:x.code,name:x.name,board:x.board,isST:x.isST,streak:x.streak,change:q.f3,price:q.f2,openPremium};
+  }).filter(Boolean);
+  const returns=valid.map(x=>x.change).filter(Number.isFinite);
+  const openPremiums=valid.map(x=>x.openPremium).filter(Number.isFinite);
+  const todayMap=new Map((currentEvents.limitUpStocks||[]).map(x=>[x.code,x]));
+  const tiers=[1,2,3].map(tier=>{
+    const eligible=previous.filter(x=>x.streak===tier);
+    if(!eligible.length)return null;
+    let known=0,promoted=0;
+    for(const x of eligible){
+      const now=todayMap.get(x.code);
+      if(!now){known++;continue;}
+      if(now.streak===null||now.streak===undefined)continue;
+      known++;
+      if(now.streak>=tier+1)promoted++;
+    }
+    return {fromBoard:tier,toBoard:tier+1,eligible:eligible.length,known,promoted,rate:known?promoted/known*100:null,coveragePercent:eligible.length?known/eligible.length*100:0};
+  }).filter(Boolean);
+  const sorted=valid.slice().sort((a,b)=>b.change-a.change);
+  const knownStreak=previous.filter(x=>x.streak!==null&&x.streak>0).length;
+  return {
+    status:"available",date:previousRaw.date,previousCount:previous.length,matchedCount:valid.length,
+    coveragePercent:previous.length?valid.length/previous.length*100:0,
+    averageReturn:avg(returns),medianReturn:median(returns),
+    positiveRate:returns.length?returns.filter(x=>x>0).length/returns.length*100:null,
+    averageOpenPremium:avg(openPremiums),
+    streakCoveragePercent:previous.length?knownStreak/previous.length*100:0,
+    promotion:tiers,leaders:sorted.slice(0,10),laggards:sorted.slice(-10).reverse(),
+    note:"今日涨幅按昨日收盘价至当前价计算；开盘溢价按今日开盘价相对昨日收盘价计算。晋级率按昨日对应连板层级、今日完整涨停池中的连续涨停天数核验；未能核验的样本单独体现在覆盖率中。"
+  };
+}
+
 function hasNoPriceLimit(s) {
   return /^[NC]/i.test(String(s.f14||"").trim());
 }
@@ -370,12 +447,15 @@ async function overview() {
     getIndexQuotes(),
     allAStocks(),
     ...IDX.map(x=>tencentKline(x.symbol,"day",60)),
-    limitEvents()
+    limitEvents(),
+    previousTradingLimitUpPool(shanghaiTradeDate())
   ]);
   const quoteResult=jobs[0].status==="fulfilled"?jobs[0].value:null;
   const universe=jobs[1].status==="fulfilled"?jobs[1].value:null;
   const stocks=universe?universe.stocks:[];
   const eventResult=jobs[6].status==="fulfilled"?jobs[6].value:null;
+  const previousRaw=jobs[7].status==="fulfilled"?jobs[7].value:null;
+  const previousFeedback=previousLimitUpFeedback(previousRaw,eventResult,stocks,shanghaiTradeDate());
   const indexes=IDX.map((it,i)=>{
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
@@ -410,14 +490,15 @@ async function overview() {
     {source:"新浪沪深京A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.provider,reported:universe&&universe.totalReported,received:universe&&universe.unique,missing:universe&&universe.missingCount,duplicates:universe&&universe.duplicateCount,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,failedPageErrors:universe&&universe.failedPageErrors,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
     ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})})),
     {source:"东方财富涨停池",ok:!!(eventResult&&eventResult.diagnostics.limitUp.ok),...(eventResult?eventResult.diagnostics.limitUp:{error:errInfo(jobs[6].reason)})},
-    {source:"东方财富炸板池",ok:!!(eventResult&&eventResult.diagnostics.broken.ok),...(eventResult?eventResult.diagnostics.broken:{error:errInfo(jobs[6].reason)})}
+    {source:"东方财富炸板池",ok:!!(eventResult&&eventResult.diagnostics.broken.ok),...(eventResult?eventResult.diagnostics.broken:{error:errInfo(jobs[6].reason)})},
+    {source:"上一交易日涨停池",ok:!!(previousRaw&&previousRaw.complete&&previousRaw.items.length>0),date:previousRaw&&previousRaw.date,received:previousRaw&&previousRaw.items?previousRaw.items.length:0,...(previousRaw&&previousRaw.error?{error:previousRaw.error}:{})}
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
   const completeUniverse=indexCount===4&&universe&&universe.complete&&quoted.length;
   const status=completeUniverse?"online":indexCount||quoted.length?"partial":"offline";
   return {
     status,timestamp:new Date().toISOString(),source:quoteResult&&quoteResult.source,
-    indexes,limitEvents:eventResult,
+    indexes,limitEvents:eventResult,previousLimitUpFeedback:previousFeedback,
     market:{
       advances:allBreadth.advances,declines:allBreadth.declines,unchanged:allBreadth.unchanged,
       total:quoted.length,listedTotal:universe?universe.totalReported:0,totalReported:universe?universe.totalReported:0,
