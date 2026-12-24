@@ -15,6 +15,16 @@ async function fetchText(url, referer, timeoutMs=3500) {
   if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).hostname);
   return body;
 }
+async function fetchTencentQuoteText(url, referer) {
+  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://gu.qq.com/"},signal:AbortSignal.timeout(3500)});
+  const bytes=await r.arrayBuffer();
+  if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).hostname);
+  return new TextDecoder("gbk").decode(bytes);
+}
+function volumeShareMultiplier(symbol) {
+  const code=String(symbol||"").replace(/^(sh|sz)/,"");
+  return /^(688|689)/.test(code)?1:100;
+}
 async function fetchJson(url, referer) {
   const text=await fetchText(url,referer);
   try{return JSON.parse(text)}catch(e){throw new Error("行情接口返回的不是有效JSON")}
@@ -44,7 +54,7 @@ function parseTencent(text) {
   return out;
 }
 async function tencentQuote(symbols) {
-  const body=await fetchText("https://qt.gtimg.cn/q="+symbols.join(","),"https://gu.qq.com/");
+  const body=await fetchTencentQuoteText("https://qt.gtimg.cn/q="+symbols.join(","),"https://gu.qq.com/");
   return parseTencent(body);
 }
 async function sinaIndexQuote() {
@@ -78,10 +88,11 @@ function parseTencentKline(arr) {
 }
 
 async function tencentMinute(symbol,limit=240) {
+  const multiplier=volumeShareMultiplier(symbol);
   const onlyLatestSession=points=>{
     if(!points.length)return points;
     const stamp=String(points[points.length-1].time||"");
-    if(!/^\d{8}/.test(stamp))return points;
+    if(!/^\\d{8}/.test(stamp))return points;
     const day=stamp.slice(0,8);
     return points.filter(p=>String(p.time||"").startsWith(day));
   };
@@ -94,7 +105,13 @@ async function tencentMinute(symbol,limit=240) {
       const d=j&&j.data&&j.data[symbol];
       const arr=d&&(d.m1||d.kline_m1);
       if(Array.isArray(arr)&&arr.length){
-        const points=arr.map(p=>({time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6])})).filter(x=>x.close!==null);
+        const points=arr.map(p=>{
+          const open=n(p[1]),close=n(p[2]),high=n(p[3]),low=n(p[4]),volume=n(p[5]);
+          const typical=[high,low,close].every(Number.isFinite)?(high+low+close)/3:close;
+          // 腾讯m1第6列之后不是成交额；按分钟典型价×成交量估算金额。
+          const amount=Number.isFinite(typical)&&Number.isFinite(volume)&&volume>0?typical*volume*multiplier:0;
+          return {time:p[0],open,close,high,low,volume,amount,amountEstimated:true};
+        }).filter(x=>x.close!==null&&x.volume!==null);
         if(points.length)return onlyLatestSession(points);
       }
       lastError=new Error("腾讯分钟K线响应中没有m1数据: "+symbol);
@@ -106,14 +123,15 @@ async function tencentMinute(symbol,limit=240) {
     const obj=d&&d.data;
     const arr=Array.isArray(obj)?obj:obj&&Array.isArray(obj.data)?obj.data:[];
     if(arr.length){
-      let lastVol=0,lastAmount=0;
+      let lastVol=0;
       const points=arr.map(line=>{
-        const p=String(line).trim().split(/\s+/);
-        const vol=n(p[2])||0,amount=n(p[3])||0;
-        const point={time:p[0],open:n(p[1]),close:n(p[1]),high:n(p[1]),low:n(p[1]),volume:Math.max(0,vol-lastVol),amount:Math.max(0,amount-lastAmount)};
-        lastVol=vol;lastAmount=amount;return point;
+        const p=String(line).trim().split(/\\s+/);
+        const price=n(p[1]),cumulativeVol=n(p[2])||0;
+        const volume=Math.max(0,cumulativeVol-lastVol);
+        lastVol=cumulativeVol;
+        return {time:p[0],open:price,close:price,high:price,low:price,volume,amount:Number.isFinite(price)&&volume>0?price*volume*multiplier:0,amountEstimated:true};
       }).filter(x=>x.close!==null);
-      if(points.length)return points;
+      if(points.length)return onlyLatestSession(points);
     }
     throw new Error("腾讯分时接口未返回分钟数组: "+symbol);
   }catch(e){throw new Error("分钟数据暂不可用: "+(lastError&&lastError.message?lastError.message:"mkline失败")+"；minute/query: "+(e&&e.message?e.message:String(e)))}
@@ -548,24 +566,34 @@ async function stockDetail(code) {
     tencentKline(symbol,"day",60)
   ]);
   const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
-  let amount=0,volume=0;
+  const multiplier=volumeShareMultiplier(symbol);
+  let amount=0,volumeShares=0;
   const intraday=minute.map((x,i)=>{
-    amount+=x.amount||0;volume+=x.volume||0;
+    const barShares=(Number.isFinite(x.volume)&&x.volume>0)?x.volume*multiplier:0;
+    amount+=Number.isFinite(x.amount)&&x.amount>0?x.amount:0;
+    volumeShares+=barShares;
     const window=minute.slice(Math.max(0,i-29),i+1);
-    let amount30=0,volume30=0,valid30=0;
+    let amount30=0,volume30Shares=0,valid30=0;
     for(const p of window){
-      if(Number.isFinite(p.amount)&&Number.isFinite(p.volume)&&p.amount>=0&&p.volume>0){
-        amount30+=p.amount;volume30+=p.volume;valid30++;
+      if(Number.isFinite(p.amount)&&p.amount>0&&Number.isFinite(p.volume)&&p.volume>0){
+        amount30+=p.amount;volume30Shares+=p.volume*multiplier;valid30++;
       }
     }
-    const complete30=window.length===30&&valid30===30&&volume30>0;
-    return {...x,vwap:volume>0?amount/(volume*100):null,vwap30:complete30?amount30/(volume30*100):null};
+    const complete30=window.length===30&&valid30===30&&volume30Shares>0;
+    return {...x,vwap:volumeShares>0?amount/volumeShares:null,vwap30:complete30?amount30/volume30Shares:null};
   });
   const last=intraday[intraday.length-1]||null;
+  const quoteVolumeShares=Number.isFinite(q.f5)&&q.f5>0?q.f5*multiplier:null;
+  const quoteVwap=Number.isFinite(q.f6)&&q.f6>0&&quoteVolumeShares>0?q.f6/quoteVolumeShares:null;
+  const valid30=minute.slice(-30).filter(p=>Number.isFinite(p.amount)&&p.amount>0&&Number.isFinite(p.volume)&&p.volume>0).length;
+  const safeName=String(q.f14||"").trim();
+  const name=safeName&&!/\\uFFFD|\\?{2,}/.test(safeName)?safeName:c;
   return {
-    quote:{code:q.f12,name:q.f14,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
-    intraday,sessionVwap:last?last.vwap:null,
-    vwap30:{value:last?last.vwap30:null,windowMinutes:30,validBars:minute.slice(-30).filter(p=>Number.isFinite(p.amount)&&Number.isFinite(p.volume)&&p.amount>=0&&p.volume>0).length,ready:!!(last&&last.vwap30!==null)},
+    quote:{code:q.f12,name,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
+    intraday,sessionVwap:quoteVwap??(last?last.vwap:null),
+    sessionVwapSource:quoteVwap!==null?"腾讯实时成交额/成交量":"分钟K线典型价估算",
+    vwap30:{value:last?last.vwap30:null,windowMinutes:30,validBars:valid30,ready:!!(last&&last.vwap30!==null),source:"分钟K线典型价×成交量估算"},
+    volumeUnit:multiplier===1?"股":"手",
     mas:mas(daily),timestamp:new Date().toISOString()
   };
 }
