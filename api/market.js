@@ -456,11 +456,23 @@ async function overview() {
   const eventResult=jobs[6].status==="fulfilled"?jobs[6].value:null;
   const previousRaw=jobs[7].status==="fulfilled"?jobs[7].value:null;
   const previousFeedback=previousLimitUpFeedback(previousRaw,eventResult,stocks,shanghaiTradeDate());
+  const tradeDate=shanghaiTradeDate();
+  const dayKey=value=>String(value||"").replace(/\\D/g,"").slice(0,8);
   const indexes=IDX.map((it,i)=>{
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
-    const dailyBars=daily.slice(-2).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount}));
-    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(daily),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily),dailyBars};
+    const historical=daily.filter(x=>dayKey(x.time)&&dayKey(x.time)<tradeDate);
+    const quoteOhlc=q&&[q.f17,q.f15,q.f16,q.f2].every(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v)));
+    const quoteBar=quoteOhlc&&Number(q.f17)>0&&Number(q.f15)>=Math.max(Number(q.f17),Number(q.f2))&&Number(q.f16)<=Math.min(Number(q.f17),Number(q.f2))&&Number(q.f15)>=Number(q.f16)
+      ?{time:tradeDate,open:Number(q.f17),close:Number(q.f2),high:Number(q.f15),low:Number(q.f16),amount:q.f6??null,source:"指数实时行情OHLC",intraday:true}
+      :null;
+    const klineToday=daily.find(x=>dayKey(x.time)===tradeDate);
+    const currentBar=quoteBar||(klineToday?{...klineToday,source:"当日日K接口",intraday:true}:null);
+    const barsForMa=currentBar?historical.concat(currentBar):daily;
+    const dailyBars=currentBar
+      ?historical.slice(-1).concat(currentBar).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,source:x.source||"历史日K",intraday:!!x.intraday}))
+      :daily.slice(-2).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,source:"历史日K",intraday:false}));
+    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(barsForMa),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily),dailyBars};
   });
   const quoted=stocks.filter(s=>s.f2!==null&&s.f2>0&&s.f3!==null);
   const stStocks=quoted.filter(isSTStock),nonStStocks=quoted.filter(s=>!isSTStock(s));
