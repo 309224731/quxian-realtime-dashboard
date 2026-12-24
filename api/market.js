@@ -48,7 +48,7 @@ function pctLimit(code,name) {
 async function probeOne(name,url,headers={}) {
   const started=Date.now();
   try {
-    const r=await fetch(url,{headers});
+    const r=await fetch(url,{headers,signal:AbortSignal.timeout(4500)});
     const body=await r.text();
     return {source:name,ok:r.ok,httpStatus:r.status,bytes:body.length,elapsedMs:Date.now()-started,preview:body.slice(0,220)};
   } catch(e) {
@@ -69,7 +69,8 @@ async function probe() {
   ]);
   return {timestamp:new Date().toISOString(),tests:results};
 }
-\nasync function overview() {
+
+async function overview() {
   const stockP=new URLSearchParams({pn:"1",pz:"6000",po:"1",np:"1",fid:"f3",ut:UT,fltt:"2",invt:"2",fs:"m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048",fields:"f2,f3,f4,f5,f6,f7,f8,f12,f14,f15,f16,f17,f18"});
   const jobs=await Promise.allSettled([
     quote(IDX.map(x=>x.secid)),
@@ -119,7 +120,8 @@ export default async function handler(req,res) {
   if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});
   try {
     const type=String(req.query.type||"overview");
-    if(type==="probe")return res.status(200).json(await probe());\n    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="probe")return res.status(200).json(await probe());
+    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       if(!/^[01]\.\d{6}$/.test(secid))return res.status(400).json({error:"无效指数代码"});
