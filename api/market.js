@@ -549,8 +549,25 @@ async function stockDetail(code) {
   ]);
   const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
   let amount=0,volume=0;
-  const intraday=minute.map(x=>{amount+=x.amount||0;volume+=x.volume||0;return {...x,vwap:volume>0?amount/(volume*100):null};});
-  return {quote:{code:q.f12,name:q.f14,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},intraday,mas:mas(daily),timestamp:new Date().toISOString()};
+  const intraday=minute.map((x,i)=>{
+    amount+=x.amount||0;volume+=x.volume||0;
+    const window=minute.slice(Math.max(0,i-29),i+1);
+    let amount30=0,volume30=0,valid30=0;
+    for(const p of window){
+      if(Number.isFinite(p.amount)&&Number.isFinite(p.volume)&&p.amount>=0&&p.volume>0){
+        amount30+=p.amount;volume30+=p.volume;valid30++;
+      }
+    }
+    const complete30=window.length===30&&valid30===30&&volume30>0;
+    return {...x,vwap:volume>0?amount/(volume*100):null,vwap30:complete30?amount30/(volume30*100):null};
+  });
+  const last=intraday[intraday.length-1]||null;
+  return {
+    quote:{code:q.f12,name:q.f14,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
+    intraday,sessionVwap:last?last.vwap:null,
+    vwap30:{value:last?last.vwap30:null,windowMinutes:30,validBars:minute.slice(-30).filter(p=>Number.isFinite(p.amount)&&Number.isFinite(p.volume)&&p.amount>=0&&p.volume>0).length,ready:!!(last&&last.vwap30!==null)},
+    mas:mas(daily),timestamp:new Date().toISOString()
+  };
 }
 export default async function handler(req,res) {
   res.setHeader("Cache-Control","no-store, max-age=0");
