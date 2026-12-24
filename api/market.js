@@ -9,8 +9,8 @@ const rows = d => Array.isArray(d) ? d : d && typeof d === "object" ? Object.val
 function errInfo(e) {
   return {message:e&&e.message?e.message:String(e),code:e&&e.cause&&e.cause.code?e.cause.code:null};
 }
-async function fetchText(url, referer) {
-  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://finance.qq.com/"},signal:AbortSignal.timeout(3500)});
+async function fetchText(url, referer, timeoutMs=3500) {
+  const r=await fetch(url,{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":referer||"https://finance.qq.com/"},signal:AbortSignal.timeout(timeoutMs)});
   const body=await r.text();
   if(!r.ok)throw new Error("HTTP "+r.status+" from "+new URL(url).hostname);
   return body;
@@ -217,6 +217,110 @@ function isSTStock(s) {
   const name=String(s.f14||"").replace(/\s/g,"").toUpperCase();
   return /^(?:\*?ST|S\*ST)/.test(name);
 }
+
+function isAShareCode(code) {
+  const c=String(code||"").padStart(6,"0");
+  return /^(?:000|001|002|003|300|301|600|601|603|605|688|689|4\\d{3}|8\\d{3}|92\\d{4})$/.test(c);
+}
+function shanghaiTradeDate() {
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return p.year+p.month+p.day;
+}
+function parseJsonOrJsonp(body) {
+  const text=String(body||"").trim();
+  const left=text.indexOf("("),right=text.lastIndexOf(")");
+  const json=left>=0&&right>left?text.slice(left+1,right):text.replace(/;$/,"");
+  return JSON.parse(json);
+}
+function eastmoneyTime(value) {
+  if(value===null||value===undefined||value===""||value===0||value==="0")return null;
+  const digits=String(Math.trunc(Number(value))).padStart(6,"0");
+  if(!/^\\d{6}$/.test(digits))return null;
+  return digits.slice(0,2)+":"+digits.slice(2,4)+":"+digits.slice(4,6);
+}
+async function eastmoneyPool(endpoint,date) {
+  const all=[];
+  let total=null,page=0;
+  for(;page<5;page++){
+    const params=new URLSearchParams({ut:"7eea3edcaed734bea9cbfc24409ed989",dpt:"wz.ztzt",Pageindex:String(page),pagesize:"200",sort:"fbt:asc",date});
+    const body=await fetchText("https://push2ex.eastmoney.com/"+endpoint+"?"+params.toString(),"https://quote.eastmoney.com/ztb/detail",5500);
+    let payload;
+    try{payload=parseJsonOrJsonp(body)}catch(e){throw new Error("东方财富"+endpoint+"返回格式异常")}
+    const data=payload&&payload.data;
+    if(!data){
+      if(page===0)return {items:[],total:0,complete:true,date,empty:true};
+      break;
+    }
+    const batch=Array.isArray(data.pool)?data.pool:Array.isArray(data.diff)?data.diff:[];
+    total=n(data.tc??data.total)??batch.length;
+    all.push(...batch);
+    if(all.length>=total||batch.length<200)break;
+  }
+  const byCode=new Map();
+  for(const item of all){
+    const code=String(item.c??item.code??"").padStart(6,"0");
+    if(isAShareCode(code))byCode.set(code,{...item,c:code});
+  }
+  return {items:[...byCode.values()],total:total??byCode.size,complete:total===null||byCode.size>=total,date,empty:all.length===0};
+}
+function normalizeEastmoneyStock(item,poolType) {
+  const code=String(item.c||"").padStart(6,"0"),name=String(item.n||code);
+  const f12=code,f14=name;
+  const breakCount=n(item.zbc);
+  return {
+    code,name,board:boardOf({f12,f14}),isST:isSTStock({f14}),
+    price:n(item.p)===null?null:n(item.p)/100,
+    change:n(item.zdp),streak:n(item.lbc),
+    streakDays:n(item.zttj&&item.zttj.days),streakCount:n(item.zttj&&item.zttj.ct),
+    firstSealTime:eastmoneyTime(item.fbt),lastSealTime:eastmoneyTime(item.lbt),
+    sealAmount:n(item.fund),amount:n(item.amount),turnoverRate:n(item.hs),
+    breakCount,poolType,industry:item.hybk?String(item.hybk):""
+  };
+}
+async function limitEvents() {
+  const date=shanghaiTradeDate();
+  const [upResult,brokenResult]=await Promise.allSettled([
+    eastmoneyPool("getTopicZTPool",date),
+    eastmoneyPool("getTopicZBPool",date)
+  ]);
+  const upRaw=upResult.status==="fulfilled"?upResult.value:null;
+  const brokenRaw=brokenResult.status==="fulfilled"?brokenResult.value:null;
+  const up=upRaw?upRaw.items.map(x=>normalizeEastmoneyStock(x,"limit-up")):[];
+  const broken=brokenRaw?brokenRaw.items.map(x=>normalizeEastmoneyStock(x,"broken")):[];
+  const byCode=new Map();
+  for(const x of [...up,...broken]){
+    const prev=byCode.get(x.code);
+    if(!prev)byCode.set(x.code,x);
+    else byCode.set(x.code,{...prev,...x,breakCount:x.breakCount??prev.breakCount});
+  }
+  const all=[...byCode.values()];
+  const opened=all.filter(x=>(x.breakCount??0)>0||x.poolType==="broken");
+  const ladderMap=new Map();
+  for(const x of up)if(x.streak!==null&&x.streak>0)ladderMap.set(x.streak,(ladderMap.get(x.streak)||0)+1);
+  const ladder=[...ladderMap.entries()].sort((a,b)=>a[0]-b[0]).map(([streak,count])=>({streak,count}));
+  const maxStreak=ladder.length?Math.max(...ladder.map(x=>x.streak)):null;
+  const brokenCount=opened.length,touchedCount=all.length;
+  const breakRate=touchedCount?brokenCount/touchedCount*100:null;
+  const breakTimesKnown=all.some(x=>x.breakCount!==null);
+  const breakTimes=all.reduce((sum,x)=>sum+(x.breakCount||0),0);
+  const limitUpOk=!!upRaw,brokenOk=!!brokenRaw;
+  return {
+    ok:limitUpOk&&brokenOk,date,source:"东方财富涨停池 / 炸板池",
+    limitUpCount:up.length,brokenPoolCount:broken.length,firstBoardCount:ladderMap.get(1)||0,
+    multiBoardCount:up.filter(x=>x.streak!==null&&x.streak>=2).length,
+    maxStreak,streakAvailable:up.length>0&&up.some(x=>x.streak!==null),
+    ladder,brokenCount,breakRate,touchedCount,
+    breakTimes:breakTimesKnown?breakTimes:null,
+    limitUpStocks:up.sort((a,b)=>(b.streak||0)-(a.streak||0)||(b.sealAmount||0)-(a.sealAmount||0)),
+    brokenStocks:broken.sort((a,b)=>(b.breakCount||0)-(a.breakCount||0)||(b.change||0)-(a.change||0)),
+    diagnostics:{
+      limitUp:{ok:limitUpOk,total:upRaw&&upRaw.total,received:up.length,error:upResult.status==="rejected"?errInfo(upResult.reason):null},
+      broken:{ok:brokenOk,total:brokenRaw&&brokenRaw.total,received:broken.length,error:brokenResult.status==="rejected"?errInfo(brokenResult.reason):null}
+    },
+    note:"连板高度使用东方财富涨停池lbc字段；炸板股数按东财炸板池及涨停池zbc字段去重统计。数据源可能延迟或限流，非交易日可能无当日股池。"
+  };
+}
 function hasNoPriceLimit(s) {
   return /^[NC]/i.test(String(s.f14||"").trim());
 }
@@ -247,7 +351,9 @@ async function probe() {
     probeOne("腾讯历史日K",()=>tencentKline("sh000001","day",5)),
     probeOne("腾讯分钟K线mkline",()=>tencentMinute("sh000001",10)),
     probeOne("新浪实时指数报价",async()=>Object.values(await sinaIndexQuote())),
-    probeOne("新浪沪深京A股分页列表",async()=>{const d=await allAStocks();return d.stocks;})
+    probeOne("新浪沪深京A股分页列表",async()=>{const d=await allAStocks();return d.stocks;}),
+    probeOne("东方财富涨停池",async()=>{const d=await eastmoneyPool("getTopicZTPool",shanghaiTradeDate());return d.items;}),
+    probeOne("东方财富炸板池",async()=>{const d=await eastmoneyPool("getTopicZBPool",shanghaiTradeDate());return d.items;})
   ]);
   return {timestamp:new Date().toISOString(),tests};
 }
@@ -255,11 +361,13 @@ async function overview() {
   const jobs=await Promise.allSettled([
     getIndexQuotes(),
     allAStocks(),
-    ...IDX.map(x=>tencentKline(x.symbol,"day",60))
+    ...IDX.map(x=>tencentKline(x.symbol,"day",60)),
+    limitEvents()
   ]);
   const quoteResult=jobs[0].status==="fulfilled"?jobs[0].value:null;
   const universe=jobs[1].status==="fulfilled"?jobs[1].value:null;
   const stocks=universe?universe.stocks:[];
+  const eventResult=jobs[6].status==="fulfilled"?jobs[6].value:null;
   const indexes=IDX.map((it,i)=>{
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
@@ -292,14 +400,16 @@ async function overview() {
   const diagnostics=[
     {source:"指数报价",ok:!!quoteResult,provider:quoteResult&&quoteResult.source,...(jobs[0].status==="rejected"?{error:errInfo(jobs[0].reason)}:{})},
     {source:"新浪沪深京A股列表",ok:!!universe&&universe.complete,provider:universe&&universe.provider,reported:universe&&universe.totalReported,received:universe&&universe.unique,missing:universe&&universe.missingCount,duplicates:universe&&universe.duplicateCount,pages:universe&&universe.pageCount,failedPages:universe&&universe.failedPages,failedPageErrors:universe&&universe.failedPageErrors,...(jobs[1].status==="rejected"?{error:errInfo(jobs[1].reason)}:{})},
-    ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})}))
+    ...IDX.map((x,i)=>({source:x.name+"日K",ok:jobs[i+2].status==="fulfilled",...(jobs[i+2].status==="rejected"?{error:errInfo(jobs[i+2].reason)}:{rows:jobs[i+2].value.length})})),
+    {source:"东方财富涨停池",ok:!!(eventResult&&eventResult.diagnostics.limitUp.ok),...(eventResult?eventResult.diagnostics.limitUp:{error:errInfo(jobs[6].reason)})},
+    {source:"东方财富炸板池",ok:!!(eventResult&&eventResult.diagnostics.broken.ok),...(eventResult?eventResult.diagnostics.broken:{error:errInfo(jobs[6].reason)})}
   ];
   const indexCount=indexes.filter(x=>x.price!==null).length;
   const completeUniverse=indexCount===4&&universe&&universe.complete&&quoted.length;
   const status=completeUniverse?"online":indexCount||quoted.length?"partial":"offline";
   return {
     status,timestamp:new Date().toISOString(),source:quoteResult&&quoteResult.source,
-    indexes,
+    indexes,limitEvents:eventResult,
     market:{
       advances:allBreadth.advances,declines:allBreadth.declines,unchanged:allBreadth.unchanged,
       total:quoted.length,listedTotal:universe?universe.totalReported:0,totalReported:universe?universe.totalReported:0,
@@ -322,7 +432,7 @@ async function overview() {
       stockList:"新浪财经Market_Center沪深京A股列表接口（node=hs_a），按总数接口核对分页覆盖率；列表按A股节点筛选，B股及基金不纳入，ST单独统计。",
       limits:"主板ST按5%、创业板/科创板ST按20%、北交所ST按30%；非ST主板10%、创业板/科创板20%、北交所30%。按昨收价四舍五入及当前报价估算，N/C前缀无涨跌幅限制新股不计入。特殊停复牌及交易规则变化仍需核验。",
       amount:"成交额汇总仅统计成功返回且有有效报价的A股；盘中与昨日同一时刻基准尚未接入，不计算盘中同比。",
-      streak:"连板高度需要逐股历史日K及每日涨跌停规则核验，本接口不直接推断连板。"
+      streak:"连板高度及梯队使用东方财富涨停池lbc字段；炸板股数结合东方财富炸板池与zbc字段去重。接口异常、字段缺失或非交易日时不生成连板和炸板信号。"
     }
   };
 }
