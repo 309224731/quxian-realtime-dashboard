@@ -299,6 +299,7 @@ async function limitEvents() {
   const ladderMap=new Map();
   for(const x of up)if(x.streak!==null&&x.streak>0)ladderMap.set(x.streak,(ladderMap.get(x.streak)||0)+1);
   const ladder=[...ladderMap.entries()].sort((a,b)=>a[0]-b[0]).map(([streak,count])=>({streak,count}));
+  const streakAvailable=up.length>0&&up.some(x=>x.streak!==null);
   const maxStreak=ladder.length?Math.max(...ladder.map(x=>x.streak)):null;
   const brokenCount=opened.length,touchedCount=all.length;
   const breakRate=touchedCount?brokenCount/touchedCount*100:null;
@@ -307,9 +308,9 @@ async function limitEvents() {
   const limitUpOk=!!upRaw,brokenOk=!!brokenRaw;
   return {
     ok:limitUpOk&&brokenOk,date,source:"东方财富涨停池 / 炸板池",
-    limitUpCount:up.length,brokenPoolCount:broken.length,firstBoardCount:ladderMap.get(1)||0,
-    multiBoardCount:up.filter(x=>x.streak!==null&&x.streak>=2).length,
-    maxStreak,streakAvailable:up.length>0&&up.some(x=>x.streak!==null),
+    limitUpCount:up.length,brokenPoolCount:broken.length,firstBoardCount:streakAvailable?(ladderMap.get(1)||0):null,
+    multiBoardCount:streakAvailable?up.filter(x=>x.streak!==null&&x.streak>=2).length:null,
+    maxStreak,streakAvailable,
     ladder,brokenCount,breakRate,touchedCount,
     breakTimes:breakTimesKnown?breakTimes:null,
     limitUpStocks:up.sort((a,b)=>(b.streak||0)-(a.streak||0)||(b.sealAmount||0)-(a.sealAmount||0)),
