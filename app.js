@@ -168,6 +168,7 @@ function renderVolumeDiagnosis(d,clock,complete,prev){
     if(net!==null&&avgChange>0&&net<0)detail+=" 另有指数上涨、下跌家数占优的广度背离。";
     if(net!==null&&avgChange<0&&net>0)detail+=" 另有指数下跌、上涨家数占优的广度背离。";
   }else if(!complete)detail="本轮行情完整性不足，跳过同期量能比较。";
+  else if(prev&&Math.abs(Number(prev.quoteCoveragePercent)-coverage)>1.5)detail="两日有效报价覆盖率相差超过1.5个百分点，为避免样本差异造成误判，暂不计算量能变化。";
   else if(!prev)detail="尚无前序有记录日的同一时刻基准；保持观察，不推断放量或缩量。";
   $("volumeState").textContent=state;
   $("volumeDetail").textContent=detail;
