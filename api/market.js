@@ -587,7 +587,7 @@ async function stockDetail(code) {
   const quoteVwap=Number.isFinite(q.f6)&&q.f6>0&&quoteVolumeShares>0?q.f6/quoteVolumeShares:null;
   const valid30=minute.slice(-30).filter(p=>Number.isFinite(p.amount)&&p.amount>0&&Number.isFinite(p.volume)&&p.volume>0).length;
   const safeName=String(q.f14||"").trim();
-  const name=safeName&&!/\\uFFFD|\\?{2,}/.test(safeName)?safeName:c;
+  const name=safeName&&!/\uFFFD|[?]{2,}/.test(safeName)?safeName:c;
   return {
     quote:{code:q.f12,name,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
     intraday,sessionVwap:quoteVwap??(last?last.vwap:null),
