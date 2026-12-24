@@ -28,3 +28,15 @@
 @media(max-width:560px){.feedback-metrics{grid-template-columns:repeat(2,1fr)}.promotion-row{grid-template-columns:1fr auto}}
 
 .structure-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}.structure-card{background:linear-gradient(145deg,#15253c,#111b2c);border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}.structure-card label,.structure-card small{display:block;color:var(--muted);font-size:10px}.structure-card b{display:block;font-size:20px;margin:7px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.structure-panel{margin-top:12px}.structure-panel>p:first-of-type{margin:8px 0 12px;color:var(--text);font-size:13px}.relative-strength{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.relative-row{border-top:1px solid var(--line);padding:9px 0;display:grid;grid-template-columns:1fr auto;gap:3px 8px;font-size:11px}.relative-row small{grid-column:1/-1;color:var(--muted);font-size:9px}@media(max-width:900px){.structure-grid{grid-template-columns:repeat(2,1fr)}.relative-strength{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.structure-grid{gap:8px}.structure-card{padding:11px}.structure-card b{font-size:17px}.relative-strength{grid-template-columns:1fr 1fr}}
+
+.snapshot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}
+.snapshot-card{background:linear-gradient(145deg,#15253c,#111b2c);border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}
+.snapshot-card label,.snapshot-card small{display:block;color:var(--muted);font-size:10px}
+.snapshot-card b{display:block;font-size:22px;margin:7px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.snapshot-panel{margin-top:10px}
+.snapshot-panel>p{margin:0;color:var(--muted);font-size:11px}
+.snapshot-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.snapshot-actions small{color:var(--muted);font-size:10px}
+.snapshot-actions button{padding:8px 12px;font-size:11px;white-space:nowrap}
+@media(max-width:900px){.snapshot-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.snapshot-grid{gap:8px}.snapshot-card{padding:11px}.snapshot-card b{font-size:18px}.snapshot-actions{align-items:flex-start;flex-direction:column}}
