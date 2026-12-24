@@ -244,7 +244,7 @@ async function eastmoneyPool(endpoint,date) {
   let total=null,page=0;
   for(;page<5;page++){
     const params=new URLSearchParams({ut:"7eea3edcaed734bea9cbfc24409ed989",dpt:"wz.ztzt",Pageindex:String(page),pagesize:"200",sort:"fbt:asc",date});
-    const body=await fetchText("https://push2ex.eastmoney.com/"+endpoint+"?"+params.toString(),"https://quote.eastmoney.com/ztb/detail",5500);
+    const body=await fetchText("https://push2ex.eastmoney.com/"+endpoint+"?"+params.toString(),"https://quote.eastmoney.com/ztb/detail",7000);
     let payload;
     try{payload=parseJsonOrJsonp(body)}catch(e){throw new Error("东方财富"+endpoint+"返回格式异常")}
     const data=payload&&payload.data;
@@ -305,16 +305,20 @@ async function limitEvents() {
   const streakAvailable=up.length>0&&up.some(x=>x.streak!==null);
   const maxStreak=ladder.length?Math.max(...ladder.map(x=>x.streak)):null;
   const brokenCount=opened.length,touchedCount=all.length;
-  const breakRate=touchedCount?brokenCount/touchedCount*100:null;
+  const limitUpOk=!!upRaw,brokenOk=!!brokenRaw;
+  // 只有涨停池和炸板池都成功返回时，才计算触板总数与炸板率；
+  // 任一接口失败时，不能把缺失数据当作0，也不能用不完整分母计算百分比。
+  const completePools=limitUpOk&&brokenOk;
+  const validTouchedCount=completePools?all.length:null;
+  const breakRate=completePools&&validTouchedCount?brokenCount/validTouchedCount*100:null;
   const breakTimesKnown=all.some(x=>x.breakCount!==null);
   const breakTimes=all.reduce((sum,x)=>sum+(x.breakCount||0),0);
-  const limitUpOk=!!upRaw,brokenOk=!!brokenRaw;
   return {
-    ok:limitUpOk&&brokenOk,date,source:"东方财富涨停池 / 炸板池",
-    limitUpCount:up.length,brokenPoolCount:broken.length,firstBoardCount:streakAvailable?(ladderMap.get(1)||0):null,
+    ok:completePools,date,source:"东方财富涨停池 / 炸板池",
+    limitUpCount:limitUpOk?up.length:null,brokenPoolCount:brokenOk?broken.length:null,firstBoardCount:streakAvailable?(ladderMap.get(1)||0):null,
     multiBoardCount:streakAvailable?up.filter(x=>x.streak!==null&&x.streak>=2).length:null,
     maxStreak,streakAvailable,
-    ladder,brokenCount,breakRate,touchedCount,
+    ladder,brokenCount:brokenOk?brokenCount:null,breakRate,touchedCount:validTouchedCount,
     breakTimes:breakTimesKnown?breakTimes:null,
     limitUpStocks:up.sort((a,b)=>(b.streak||0)-(a.streak||0)||(b.sealAmount||0)-(a.sealAmount||0)),
     brokenStocks:broken.sort((a,b)=>(b.breakCount||0)-(a.breakCount||0)||(b.change||0)-(a.change||0)),
