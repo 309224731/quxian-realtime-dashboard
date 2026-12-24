@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1220"><meta name="description" content="曲线超哥A股实时行情与策略监控系统"><title>曲线超哥｜A股实时盯盘</title><link rel="stylesheet" href="/style.css"></head>
-<body><div class="shell"><header><div class="brand"><b>曲</b><div><strong>曲线超哥 <small>REALTIME</small></strong><span>A股实时行情与策略监控系统</span></div></div><div id="status">● 正在连接行情源</div></header>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1220"><meta name="description" content="曲线研判A股实时行情与策略监控系统"><title>曲线研判｜A股实时盯盘</title><link rel="stylesheet" href="/style.css"></head>
+<body><div class="shell"><header><div class="brand"><b>曲</b><div><strong>曲线研判 <small>REALTIME</small></strong><span>A股实时行情与策略监控系统</span></div></div><div id="status">● 正在连接行情源</div></header>
 <main><section class="hero"><div><label>MARKET PULSE / 盘中驾驶舱</label><h1>实时盯盘工作台</h1><p>四大指数 · 市场广度 · 量价结构 · 策略条件核对</p></div><div class="live">● 30秒轮询 <span id="clock"></span></div></section>
 <div class="heading"><div><h2>四大指数</h2><p>实时报价及5 / 10 / 20日均线</p></div><small>指数行情：腾讯主源 / 新浪备用；全A股列表：新浪财经</small></div><section id="indexes" class="indexes"><article>正在获取指数行情…</article></section>
 <section class="columns"><article class="panel"><div class="heading"><div><h2 id="chartTitle">上证指数 · 分时走势</h2><p>1分钟K线 · 盘中更新</p></div><select id="indexSelect"><option value="1.000001">上证指数</option><option value="0.399001">深证成指</option><option value="0.399006">创业板指</option><option value="1.000688">科创50</option></select></div><div id="chart" class="chart">等待分时数据</div><small id="chartTime"></small></article>
@@ -53,7 +53,7 @@
 <section class="flow-diagnosis"><article class="snapshot-card"><label>量价状态（AI观察）</label><b id="volumeState">数据不足</b><small id="volumeDetail">等待有效的同期成交额与指数数据。</small></article><article class="snapshot-card"><label>同期成交额变化</label><b id="volumeDelta">--</b><small>对比前序有记录日同一时刻</small></article><article class="snapshot-card"><label>四大指数平均涨跌幅</label><b id="volumeIndex">--</b><small>四个指数均有效时计算</small></article><article class="snapshot-card"><label>上涨家数 − 下跌家数</label><b id="volumeBreadth">--</b><small>用于观察个股广度是否背离</small></article></section>
 <article class="panel volume-method-panel"><p id="volumeMethod">AI观察阈值与作者原始规则分开呈现；成交额不等于资金净流入。</p></article>
 <article class="panel snapshot-panel"><p id="snapshotNote">完整行情样本将按30秒频率保存；页面关闭期间不会采集。</p><div class="snapshot-actions"><small id="snapshotStorage">本地保存 · 仅当前浏览器</small><div class="snapshot-buttons"><button id="importSnapshots" type="button" class="secondary">导入快照备份</button><button id="exportSnapshots" type="button">导出快照备份</button><input id="snapshotFile" type="file" accept="application/json,.json" hidden></div></div></article>
-<div class="heading"><div><h2>曲线超哥策略条件核对</h2><p>博主原始观点、量化代理与AI独立判断分开展示；盘中状态不代替收盘确认</p></div><small id="auditTimestamp">等待策略核对</small></div>
+<div class="heading"><div><h2>曲线研判策略条件核对</h2><p>博主原始观点、量化代理与AI独立判断分开展示；盘中状态不代替收盘确认</p></div><small id="auditTimestamp">等待策略核对</small></div>
 <section class="strategy-audit-grid">
 <article class="snapshot-card"><label>四指数均线防守条件</label><b id="auditDefense">数据不足</b><small id="auditDefenseDetail">核对四指数是否同时低于MA5、MA10、MA20。</small></article>
 <article class="snapshot-card"><label>成交额放大条件</label><b id="auditVolume">等待基准</b><small id="auditVolumeDetail">盘中同刻代理与日终成交额分开核对。</small></article>
