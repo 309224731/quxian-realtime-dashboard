@@ -44,7 +44,32 @@ function pctLimit(code,name) {
   if(/^(4|8|92)/.test(c)) return 30;
   return 10;
 }
-async function overview() {
+
+async function probeOne(name,url,headers={}) {
+  const started=Date.now();
+  try {
+    const r=await fetch(url,{headers});
+    const body=await r.text();
+    return {source:name,ok:r.ok,httpStatus:r.status,bytes:body.length,elapsedMs:Date.now()-started,preview:body.slice(0,220)};
+  } catch(e) {
+    return {source:name,ok:false,elapsedMs:Date.now()-started,error:errInfo(e)};
+  }
+}
+async function probe() {
+  const tencentQuote="https://qt.gtimg.cn/q=s_sh000001,s_sz399001,s_sz399006,s_sh000688";
+  const tencentKline="https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000001,day,,,5,qfq";
+  const sinaQuote="https://hq.sinajs.cn/list=sh000001,sz399001,sz399006,sh000688";
+  const sinaList="https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?node=sh_a&sort=changepercent&asc=0&page=1&num=20";
+  const headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","Referer":"https://finance.qq.com/"};
+  const results=await Promise.all([
+    probeOne("腾讯实时指数报价",tencentQuote,headers),
+    probeOne("腾讯历史日K",tencentKline,headers),
+    probeOne("新浪实时指数报价",sinaQuote,{"User-Agent":headers["User-Agent"],"Referer":"https://finance.sina.com.cn/"}),
+    probeOne("新浪A股列表",sinaList,{"User-Agent":headers["User-Agent"],"Referer":"https://vip.stock.finance.sina.com.cn/"})
+  ]);
+  return {timestamp:new Date().toISOString(),tests:results};
+}
+\nasync function overview() {
   const stockP=new URLSearchParams({pn:"1",pz:"6000",po:"1",np:"1",fid:"f3",ut:UT,fltt:"2",invt:"2",fs:"m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048",fields:"f2,f3,f4,f5,f6,f7,f8,f12,f14,f15,f16,f17,f18"});
   const jobs=await Promise.allSettled([
     quote(IDX.map(x=>x.secid)),
@@ -94,7 +119,7 @@ export default async function handler(req,res) {
   if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});
   try {
     const type=String(req.query.type||"overview");
-    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="probe")return res.status(200).json(await probe());\n    if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       if(!/^[01]\.\d{6}$/.test(secid))return res.status(400).json({error:"无效指数代码"});
