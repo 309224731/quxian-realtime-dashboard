@@ -143,7 +143,7 @@ function updateIntradaySnapshots(d){
   if(!isTradingMinute(clock.minute)){
     $("snapshotStatus").textContent="非交易时段 · 暂停采集";
     $("snapshotStatus").style.color="var(--muted)";
-    renderIntradaySnapshotComparison(d,clock,false,items);return;
+    renderIntradaySnapshotComparison(d,clock,complete,items);return;
   }
   if(!complete){
     $("snapshotStatus").textContent="行情完整性不足 · 本轮跳过";
