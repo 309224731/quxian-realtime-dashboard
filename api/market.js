@@ -24,7 +24,7 @@ function tencentSymbols(codes) {
 }
 function parseTencent(text) {
   const out={};
-  const re=/v_(?:s_)?(sh\\d{6}|sz\\d{6})="([^"]*)"/g;
+  const re=/v_(?:s_)?(sh[0-9]{6}|sz[0-9]{6})="([^"]*)"/g;
   let m;
   while((m=re.exec(text))!==null){
     const p=m[2].split("~"),code=p[2]||m[1].slice(2);
@@ -42,11 +42,13 @@ async function tencentQuote(symbols) {
 async function sinaIndexQuote() {
   const body=await fetchText("https://hq.sinajs.cn/list=sh000001,sz399001,sz399006,sh000688","https://finance.sina.com.cn/");
   const out={};
-  const re=/hq_str_(sh\\d{6}|sz\\d{6})="([^"]*)"/g;
+  const re=/hq_str_(sh[0-9]{6}|sz[0-9]{6})="([^"]*)"/g;
   let m;
   while((m=re.exec(body))!==null){
-    const p=m[2].split(","),code=m[1].slice(2),price=n(p[1]),change=n(p[2]);
-    out[m[1]]={f12:code,f14:p[0]||code,f2:price,f3:n(p[3]),f4:change,f18:price!==null&&change!==null?price-change:null};
+    const p=m[2].split(","),code=m[1].slice(2),previous=n(p[2]),price=n(p[3]);
+    const change=price!==null&&previous!==null?price-previous:null;
+    const pct=change!==null&&previous?change/previous*100:null;
+    out[m[1]]={f12:code,f14:p[0]||code,f2:price,f3:pct,f4:change,f17:n(p[1]),f15:n(p[4]),f16:n(p[5]),f18:previous};
   }
   return out;
 }
