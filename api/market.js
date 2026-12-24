@@ -292,7 +292,10 @@ async function limitEvents() {
   for(const x of [...up,...broken]){
     const prev=byCode.get(x.code);
     if(!prev)byCode.set(x.code,x);
-    else byCode.set(x.code,{...prev,...x,breakCount:x.breakCount??prev.breakCount});
+    else{
+      const knownBreaks=[prev.breakCount,x.breakCount].filter(v=>v!==null);
+      byCode.set(x.code,{...prev,...x,breakCount:knownBreaks.length?Math.max(...knownBreaks):null});
+    }
   }
   const all=[...byCode.values()];
   const opened=all.filter(x=>(x.breakCount??0)>0||x.poolType==="broken");
