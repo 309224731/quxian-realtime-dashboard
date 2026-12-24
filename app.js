@@ -143,8 +143,9 @@ function renderStrategyAudit(d){
       candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>日K样本未更新到今日</small></span><span>反包：数据不足</span><span>下探反弹：数据不足</span></div>');
       return;
     }
-    const vals=[prev.open,prev.close,cur.open,cur.close,cur.high,cur.low].map(Number);
-    if(!vals.every(Number.isFinite)){
+    const rawVals=[prev.open,prev.close,cur.open,cur.close,cur.high,cur.low];
+    const vals=rawVals.map(Number);
+    if(!rawVals.every(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v)))){
       candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+'</small></span><span>反包：OHLC不完整</span><span>下探反弹：OHLC不完整</span></div>');
       return;
     }
