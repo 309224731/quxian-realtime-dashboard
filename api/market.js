@@ -459,7 +459,8 @@ async function overview() {
   const indexes=IDX.map((it,i)=>{
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
-    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(daily)}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily)};
+    const dailyBars=daily.slice(-2).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount}));
+    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(daily),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily),dailyBars};
   });
   const quoted=stocks.filter(s=>s.f2!==null&&s.f2>0&&s.f3!==null);
   const stStocks=quoted.filter(isSTStock),nonStStocks=quoted.filter(s=>!isSTStock(s));
