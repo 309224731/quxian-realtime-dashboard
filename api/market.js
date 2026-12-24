@@ -70,6 +70,13 @@ function parseTencentKline(arr) {
 }
 
 async function tencentMinute(symbol,limit=240) {
+  const onlyLatestSession=points=>{
+    if(!points.length)return points;
+    const stamp=String(points[points.length-1].time||"");
+    if(!/^\\d{8}/.test(stamp))return points;
+    const day=stamp.slice(0,8);
+    return points.filter(p=>String(p.time||"").startsWith(day));
+  };
   const hosts=["https://ifzq.gtimg.cn","https://web.ifzq.gtimg.cn"];
   let lastError=null;
   for(const host of hosts){
@@ -80,7 +87,7 @@ async function tencentMinute(symbol,limit=240) {
       const arr=d&&(d.m1||d.kline_m1);
       if(Array.isArray(arr)&&arr.length){
         const points=arr.map(p=>({time:p[0],open:n(p[1]),close:n(p[2]),high:n(p[3]),low:n(p[4]),volume:n(p[5]),amount:n(p[6])})).filter(x=>x.close!==null);
-        if(points.length)return points;
+        if(points.length)return onlyLatestSession(points);
       }
       lastError=new Error("腾讯分钟K线响应中没有m1数据: "+symbol);
     }catch(e){lastError=e}
