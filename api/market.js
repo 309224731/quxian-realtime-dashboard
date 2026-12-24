@@ -220,7 +220,7 @@ function isSTStock(s) {
 
 function isAShareCode(code) {
   const c=String(code||"").padStart(6,"0");
-  return /^(?:000|001|002|003|300|301|600|601|603|605|688|689|4\\d{3}|8\\d{3}|92\\d{4})$/.test(c);
+  return /^(?:000|001|002|003|300|301|600|601|603|605|688|689|4\\d{5}|8\\d{5}|92\\d{4})$/.test(c);
 }
 function shanghaiTradeDate() {
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
