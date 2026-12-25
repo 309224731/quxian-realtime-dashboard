@@ -142,7 +142,7 @@ async function tencentKline(symbol,period,limit) {
   const j=await fetchJson(url,"https://gu.qq.com/");
   const d=j&&j.data&&j.data[symbol];
   if(!d)throw new Error("腾讯K线无数据: "+symbol);
-  const keys=period==="day"?["qfqday","day","hfqday"]:["m1","m5"];
+  const keys=period==="day"?["qfqday","day","hfqday"]:period==="week"?["qfqweek","week","hfqweek"]:period==="month"?["qfqmonth","month","hfqmonth"]:[period];
   for(const key of keys)if(Array.isArray(d[key])&&d[key].length)return parseTencentKline(d[key]);
   throw new Error("腾讯K线格式暂不支持: "+symbol+" "+period);
 }
@@ -460,6 +460,40 @@ async function probe() {
   ]);
   return {timestamp:new Date().toISOString(),tests};
 }
+async function indexCharts(period) {
+  const config={day:240,week:160,month:60};
+  if(!Object.prototype.hasOwnProperty.call(config,period))throw new Error("无效K线周期");
+  const jobs=await Promise.allSettled([getIndexQuotes(),tencentQuote(IDX.map(x=>x.symbol)),...IDX.map(x=>tencentKline(x.symbol,period,config[period]))]);
+  const primary=jobs[0].status==="fulfilled"?jobs[0].value:null;
+  const auxiliary=jobs[1].status==="fulfilled"?jobs[1].value:{};
+  const tradeDate=shanghaiTradeDate();
+  const digits=v=>String(v||"").replace(/\D/g,"").slice(0,8);
+  const weekKey=v=>{
+    const d=digits(v);if(d.length<8)return "";
+    const date=new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(4,6))-1,Number(d.slice(6,8))));
+    date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));return date.toISOString().slice(0,10);
+  };
+  const periodKey=(v,p)=>{const d=digits(v);return p==="month"?d.slice(0,6):p==="week"?weekKey(d):d.slice(0,8)};
+  const indexes=IDX.map((item,i)=>{
+    const raw=primary&&primary.quotes[item.symbol]||{},extra=auxiliary[item.symbol]||{},result=jobs[i+2];
+    const bars=result.status==="fulfilled"?result.value:[],last=bars[bars.length-1];
+    const amount=Number.isFinite(extra.f6)&&extra.f6>0?extra.f6:last&&Number.isFinite(last.amount)?last.amount:null;
+    const volume=Number.isFinite(extra.f5)&&extra.f5>0?extra.f5:last&&Number.isFinite(last.volume)?last.volume:null;
+    const quote={price:raw.f2??extra.f2??null,change:raw.f3??extra.f3??null,changeValue:raw.f4??extra.f4??null,
+      open:raw.f17??extra.f17??null,high:raw.f15??extra.f15??null,low:raw.f16??extra.f16??null,prevClose:raw.f18??extra.f18??null,
+      amount,volume,turnoverRate:null,volumeRatio:null,source:primary?primary.source:(jobs[1].status==="fulfilled"?"腾讯财经":"指数报价不可用")};
+    if(last&&quote.price!==null&&periodKey(last.time,period)===periodKey(tradeDate,period)){
+      last.open=Number.isFinite(quote.open)?quote.open:last.open;last.close=quote.price;
+      last.high=Number.isFinite(quote.high)?Math.max(last.high??quote.high,quote.high,quote.price):Math.max(last.high??quote.price,quote.price);
+      last.low=Number.isFinite(quote.low)?Math.min(last.low??quote.low,quote.low,quote.price):Math.min(last.low??quote.price,quote.price);
+      if(amount!==null)last.amount=amount;if(volume!==null)last.volume=volume;last.intraday=true;
+    }
+    return {secid:item.secid,code:item.symbol.slice(2),name:item.name,quote,bars,
+      source:result.status==="fulfilled"?"腾讯财经复权"+({day:"日K",week:"周K",month:"月K"}[period]):"K线接口暂不可用",
+      error:result.status==="rejected"?errInfo(result.reason):null};
+  });
+  return {period,tradeDate,indexes,timestamp:new Date().toISOString(),quoteSource:primary?primary.source:jobs[1].status==="fulfilled"?"腾讯财经":"指数报价暂不可用"};
+}
 async function overview() {
   const jobs=await Promise.allSettled([
     getIndexQuotes(),
@@ -492,7 +526,7 @@ async function overview() {
     const dailyBars=currentBar
       ?historical.slice(-4).concat(currentBar).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,amountSource:x.amountSource||"历史日K成交额",volume:x.volume??null,source:x.source||"历史日K",intraday:!!x.intraday}))
       :daily.slice(-5).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,amountSource:"历史日K成交额",volume:x.volume??null,source:"历史日K",intraday:false}));
-    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(barsForMa),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily),dailyBars};
+    return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,open:q.f17,high:q.f15,low:q.f16,prevClose:q.f18,amount:currentBar&&currentBar.amount!==undefined?currentBar.amount:null,volume:currentBar&&currentBar.volume!==undefined?currentBar.volume:null,turnoverRate:null,volumeRatio:null,amountSource:currentBar&&currentBar.amountSource||"指数K线成交额",...mas(barsForMa),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,open:null,high:null,low:null,prevClose:null,amount:null,volume:null,turnoverRate:null,volumeRatio:null,...mas(daily),dailyBars};
   });
   const quoted=stocks.filter(s=>s.f2!==null&&s.f2>0&&s.f3!==null);
   const stStocks=quoted.filter(isSTStock),nonStStocks=quoted.filter(s=>!isSTStock(s));
@@ -668,6 +702,10 @@ export default async function handler(req,res) {
     const type=String(req.query.type||"overview");
     if(type==="probe")return res.status(200).json(await probe());
     if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="indexCharts"){
+      const period=String(req.query.period||"month");
+      return res.status(200).json(await indexCharts(period));
+    }
     if(type==="intraday"){
       const secid=String(req.query.secid||"1.000001");
       const item=IDX.find(x=>x.secid===secid);

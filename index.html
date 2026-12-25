@@ -3,13 +3,51 @@
 <body><div class="shell"><header><div class="brand"><b>曲</b><div><strong>曲线研判 <small>REALTIME</small></strong><span>A股实时行情与策略监控系统</span></div></div><div id="status">● 正在连接行情源</div></header>
 <main><section class="hero"><div><label>MARKET PULSE / 盘中驾驶舱</label><h1>实时盯盘工作台</h1><p>四大指数 · 市场广度 · 量价结构 · 策略条件核对</p></div><div class="live">● 30秒轮询 <span id="clock"></span></div></section>
 <nav class="quick-nav" aria-label="工作台快捷导航"><a href="#section-indexes">指数</a><a href="#section-sentiment">市场情绪</a><a href="#section-strategy">策略核对</a><a href="#section-volume">量价</a><a href="#section-events">涨停梯队</a><a href="#section-intraday">分时</a><a href="#section-stock">个股</a><a href="#section-journal">复盘</a><a href="#section-quality-summary">数据质量</a></nav>
+<div class="heading index-chart-section-heading" id="section-indexes"><div><h2>四大指数联动K线</h2><p>四图同步展示 · MA5 / MA10 / MA20 / MA60 · 成交量与常用技术指标</p></div><small id="indexChartStatus">月K · 等待指数K线数据</small></div>
+<section class="panel index-chart-workbench">
+  <div class="index-chart-toolbar">
+    <div class="index-toolbar-group"><label>周期</label><div class="index-tabs" id="indexPeriodTabs">
+      <button type="button" data-index-period="day">日K</button><button type="button" data-index-period="week">周K</button><button type="button" data-index-period="month" class="active" aria-pressed="true">月K</button>
+    </div></div>
+    <div class="index-toolbar-group"><label>副图指标</label><div class="index-tabs indicator-tabs" id="indexIndicatorTabs">
+      <button type="button" data-index-indicator="VOL" class="active" aria-pressed="true">VOL</button><button type="button" data-index-indicator="MACD">MACD</button><button type="button" data-index-indicator="KDJ">KDJ</button><button type="button" data-index-indicator="RSI">RSI</button><button type="button" data-index-indicator="BIAS">BIAS</button><button type="button" data-index-indicator="CCI">CCI</button><button type="button" data-index-indicator="WR">WR</button>
+    </div></div>
+  </div>
+  <div class="index-chart-grid">
+    <article class="index-chart-card" data-index-chart="1.000001">
+      <div class="index-chart-card-head"><div><b>上证指数 <small>000001</small></b><div class="index-price-line"><strong id="idxPrice0">--</strong><span id="idxChange0">--</span></div></div><small id="idxQuoteTime0">等待报价</small></div>
+      <div class="index-quote-stats" id="idxStats0"></div><div class="index-ma-legend" id="idxMa0"></div>
+      <div class="index-main-chart" id="idxMain0"><span>等待K线数据</span></div>
+      <div class="index-sub-head"><b id="idxSubTitle0">VOL 成交量</b><span id="idxSubValues0">--</span></div><div class="index-sub-chart" id="idxSub0"></div><small class="index-chart-foot" id="idxFoot0">等待数据来源</small>
+    </article>
+    <article class="index-chart-card" data-index-chart="0.399001">
+      <div class="index-chart-card-head"><div><b>深证成指 <small>399001</small></b><div class="index-price-line"><strong id="idxPrice1">--</strong><span id="idxChange1">--</span></div></div><small id="idxQuoteTime1">等待报价</small></div>
+      <div class="index-quote-stats" id="idxStats1"></div><div class="index-ma-legend" id="idxMa1"></div>
+      <div class="index-main-chart" id="idxMain1"><span>等待K线数据</span></div>
+      <div class="index-sub-head"><b id="idxSubTitle1">VOL 成交量</b><span id="idxSubValues1">--</span></div><div class="index-sub-chart" id="idxSub1"></div><small class="index-chart-foot" id="idxFoot1">等待数据来源</small>
+    </article>
+    <article class="index-chart-card" data-index-chart="0.399006">
+      <div class="index-chart-card-head"><div><b>创业板指 <small>399006</small></b><div class="index-price-line"><strong id="idxPrice2">--</strong><span id="idxChange2">--</span></div></div><small id="idxQuoteTime2">等待报价</small></div>
+      <div class="index-quote-stats" id="idxStats2"></div><div class="index-ma-legend" id="idxMa2"></div>
+      <div class="index-main-chart" id="idxMain2"><span>等待K线数据</span></div>
+      <div class="index-sub-head"><b id="idxSubTitle2">VOL 成交量</b><span id="idxSubValues2">--</span></div><div class="index-sub-chart" id="idxSub2"></div><small class="index-chart-foot" id="idxFoot2">等待数据来源</small>
+    </article>
+    <article class="index-chart-card" data-index-chart="1.000688">
+      <div class="index-chart-card-head"><div><b>科创50 <small>000688</small></b><div class="index-price-line"><strong id="idxPrice3">--</strong><span id="idxChange3">--</span></div></div><small id="idxQuoteTime3">等待报价</small></div>
+      <div class="index-quote-stats" id="idxStats3"></div><div class="index-ma-legend" id="idxMa3"></div>
+      <div class="index-main-chart" id="idxMain3"><span>等待K线数据</span></div>
+      <div class="index-sub-head"><b id="idxSubTitle3">VOL 成交量</b><span id="idxSubValues3">--</span></div><div class="index-sub-chart" id="idxSub3"></div><small class="index-chart-foot" id="idxFoot3">等待数据来源</small>
+    </article>
+  </div>
+  <p class="index-chart-method">主图：红涨绿跌K线，叠加MA5/10/20/60；副图可切换VOL、MACD、KDJ、RSI、BIAS、CCI、WR。指数换手率与量比若数据源未提供则显示“--”，不以估算值冒充真实行情。K线为前复权历史数据，最新未收盘周期会随指数报价更新。</p>
+</section>
 <div class="heading" id="section-quality-summary"><div><h2>行情数据质量监控</h2><p>检查抓取时效、报价覆盖与各行情接口状态；缺失项不按零值处理</p></div><small id="qualityTime">等待首轮行情</small></div>
 <section class="quality-grid">
 <article class="quality-card"><label>本轮数据状态</label><b id="qualityLevel" class="quality-value">等待数据</b><small>综合核心行情与接口诊断</small></article>
 <article class="quality-card"><label>抓取时间距今</label><b id="qualityFreshness">--</b><small>超过120秒提示数据可能过期</small></article>
 <article class="quality-card"><label>有效报价覆盖</label><b id="qualityCoverage">--</b><small>同时展示四大指数可用数</small></article>
 <article class="quality-card"><label>接口异常</label><b id="qualityFailed">--</b><small>辅助接口失败不伪装成零值</small></article>
-</section><div class="heading" id="section-indexes"><div><h2>四大指数</h2><p>实时报价及5 / 10 / 20日均线</p></div><small>指数行情：腾讯主源 / 新浪备用；全A股列表：新浪财经</small></div><section id="indexes" class="indexes"><article>正在获取指数行情…</article></section>
+</section>
 <section class="columns single-column breadth-feature"><article class="panel"><h2>全市场情绪</h2><p>沪深北A股 · 排除B股及基金 · ST单独统计</p><div class="breadth"><div><b id="up">--</b><span>上涨</span></div><div><b id="down">--</b><span>下跌</span></div><div><b id="flat">--</b><span>平盘</span></div></div><div class="bar"><i id="upbar"></i><i id="flatbar"></i><i id="downbar"></i></div><p>涨停 / 跌停：<strong id="limits">-- / --</strong></p><p>ST股票：<strong id="stStats">--</strong></p><p>ST上市总数：<strong id="stListed">--</strong></p><p>有效报价 / A股总数：<strong id="count">--</strong></p><p>股票列表完整度：<strong id="coverage">--</strong></p><p>有效报价率：<strong id="quoteCoverage">--</strong></p><div class="amount"><span>全A股有效报价成交额汇总</span><b id="amount">--</b><small>未与昨日同一时刻比较</small></div></article></section>
 <div class="heading" id="section-sentiment"><div><h2>市场结构诊断</h2><p>市场广度、指数相对强弱与均线位置；只作盘面观察，不构成交易信号</p></div><small>量化观察 · 自动更新</small></div>
 <section class="structure-grid">

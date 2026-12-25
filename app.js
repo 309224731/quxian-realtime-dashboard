@@ -1,5 +1,111 @@
 const $=id=>document.getElementById(id),fmt=(v,d=2)=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?Number(v).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d}):"--",pct=v=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?(v>0?"+":"")+fmt(v)+"%":"--",cls=v=>v>0?"up":v<0?"down":"flat",safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001",lastOverview=null;
+let indexChartPeriod="month",indexChartIndicator="VOL",indexChartPayload=null,indexChartRequest=0;
+const indicatorNames={VOL:"VOL 成交量",MACD:"MACD 指数平滑异同平均线",KDJ:"KDJ 随机指标",RSI:"RSI 相对强弱指标",BIAS:"BIAS 乖离率",CCI:"CCI 顺势指标",WR:"WR 威廉指标"};
+function avgWindow(values,n){return values.map((_,i)=>i+1<n?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)}
+function emaSeries(values,n){const out=[],k=2/(n+1);let prev=null;values.forEach(v=>{if(!Number.isFinite(v)){out.push(null);return}prev=prev===null?v:v*k+prev*(1-k);out.push(prev)});return out}
+function calculateIndexIndicators(bars){
+ const close=bars.map(x=>Number(x.close)),high=bars.map(x=>Number(x.high)),low=bars.map(x=>Number(x.low)),vol=bars.map(x=>Number(x.volume));
+ const ma={};[5,10,20,60].forEach(n=>ma[n]=avgWindow(close,n));const volMa={5:avgWindow(vol,5),10:avgWindow(vol,10)};
+ const e12=emaSeries(close,12),e26=emaSeries(close,26),dif=close.map((_,i)=>e12[i]!==null&&e26[i]!==null?e12[i]-e26[i]:null),dea=emaSeries(dif,9),macd=dif.map((v,i)=>v!==null&&dea[i]!==null?(v-dea[i])*2:null);
+ const k=[],d=[],j=[];let pk=50,pd=50;
+ bars.forEach((b,i)=>{if(i<8){k.push(null);d.push(null);j.push(null);return}const hh=Math.max(...high.slice(i-8,i+1)),ll=Math.min(...low.slice(i-8,i+1)),rsv=hh===ll?50:(close[i]-ll)/(hh-ll)*100;pk=(2*pk+rsv)/3;pd=(2*pd+pk)/3;k.push(pk);d.push(pd);j.push(3*pk-2*pd)});
+ const rsiFor=n=>close.map((v,i)=>{if(i<n)return null;let gain=0,loss=0;for(let z=i-n+1;z<=i;z++){const diff=close[z]-close[z-1];if(diff>0)gain+=diff;else loss-=diff}if(loss===0)return gain===0?50:100;return 100-100/(1+gain/loss)});
+ const rsi={6:rsiFor(6),12:rsiFor(12),24:rsiFor(24)},bias={};
+ [6,12,24].forEach(n=>{const m=avgWindow(close,n);bias[n]=close.map((v,i)=>m[i]&&m[i]!==0?(v-m[i])/m[i]*100:null)});
+ const cci=bars.map((_,i)=>{if(i<13)return null;const tp=bars.slice(i-13,i+1).map(x=>(Number(x.high)+Number(x.low)+Number(x.close))/3),mean=tp.reduce((a,b)=>a+b,0)/tp.length,md=tp.reduce((a,b)=>a+Math.abs(b-mean),0)/tp.length;return md===0?0:(tp[tp.length-1]-mean)/(.015*md)});
+ const wr=bars.map((_,i)=>{if(i<13)return null;const hh=Math.max(...high.slice(i-13,i+1)),ll=Math.min(...low.slice(i-13,i+1));return hh===ll?-50:(hh-close[i])/(hh-ll)*-100});
+ return {ma,volMa,dif,dea,macd,k,d,j,rsi,bias,cci,wr};
+}
+function drawIndexMain(bars,t){
+ const W=920,H=252,L=48,R=12,T=12,B=25,plotH=H-T-B,lows=bars.map(x=>Number(x.low)).filter(Number.isFinite),highs=bars.map(x=>Number(x.high)).filter(Number.isFinite),overlays=[5,10,20,60].flatMap(n=>t.ma[n].filter(Number.isFinite));
+ let lo=Math.min(...lows,...overlays),hi=Math.max(...highs,...overlays);if(!Number.isFinite(lo)||!Number.isFinite(hi))return '<div class="chart-empty">K线数据不足</div>';const pad=(hi-lo)*.08||1;lo-=pad;hi+=pad;
+ const x=i=>L+(i+.5)*(W-L-R)/bars.length,y=v=>T+(hi-v)*plotH/(hi-lo),step=(W-L-R)/bars.length,bw=Math.max(2,Math.min(10,step*.58));let svg='';
+ for(let g=0;g<=4;g++){const val=hi-(hi-lo)*g/4,yy=y(val);svg+='<line x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'" stroke="#26374d" stroke-dasharray="3 5"/><text x="'+(L-7)+'" y="'+(yy+3)+'" fill="#8297b2" font-size="10" text-anchor="end">'+fmt(val,0)+'</text>'}
+ bars.forEach((b,i)=>{const xx=x(i),o=Number(b.open),c=Number(b.close),h=Number(b.high),l=Number(b.low),up=c>=o,color=up?"#ff6678":"#27c58b";if([o,c,h,l].every(Number.isFinite)){svg+='<line x1="'+xx+'" y1="'+y(h)+'" x2="'+xx+'" y2="'+y(l)+'" stroke="'+color+'" stroke-width="1.4"/>';const top=y(Math.max(o,c)),height=Math.max(1,Math.abs(y(o)-y(c)));svg+='<rect x="'+(xx-bw/2)+'" y="'+top+'" width="'+bw+'" height="'+height+'" fill="'+color+'" fill-opacity="'+(up?".22":".82")+'" stroke="'+color+'"/>'}});
+ const colors={5:"#f2c66d",10:"#e7edf7",20:"#b99aff",60:"#e58ab5"};
+ [5,10,20,60].forEach(n=>{const pts=t.ma[n].map((v,i)=>Number.isFinite(v)?x(i)+","+y(v):null).filter(Boolean).join(" ");if(pts)svg+='<polyline points="'+pts+'" fill="none" stroke="'+colors[n]+'" stroke-width="1.5"/>'});
+ [0,Math.floor((bars.length-1)/3),Math.floor((bars.length-1)*2/3),bars.length-1].forEach(i=>{if(i>=0&&bars[i])svg+='<text x="'+x(i)+'" y="'+(H-5)+'" fill="#8297b2" font-size="10" text-anchor="middle">'+safe(String(bars[i].time||"").slice(0,7))+'</text>'});
+ return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="指数K线与四条移动平均线">'+svg+'</svg>';
+}
+function drawIndexSub(bars,t,kind){
+ const W=920,H=104,L=48,R=12,T=8,B=8,vals=[];let series=[];
+ if(kind==="VOL"){
+  const volume=bars.map(x=>Number.isFinite(Number(x.volume))?Number(x.volume):0),max=Math.max(1,...volume),step=(W-L-R)/bars.length,bw=Math.max(2,Math.min(10,step*.58));let svg='<line x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'" stroke="#26374d"/>';
+  volume.forEach((v,i)=>{const h=(H-T-B)*v/max,xx=L+(i+.5)*step,up=Number(bars[i].close)>=Number(bars[i].open),color=up?"#ff6678":"#27c58b";svg+='<rect x="'+(xx-bw/2)+'" y="'+(H-B-h)+'" width="'+bw+'" height="'+Math.max(1,h)+'" fill="'+color+'" fill-opacity="'+(up?".22":".82")+'" stroke="'+color+'"/>'});
+  [5,10].forEach(n=>{const p=t.volMa[n].map((v,i)=>Number.isFinite(v)?(L+(i+.5)*step)+","+(H-B-v/max*(H-T-B)):null).filter(Boolean).join(" ");if(p)svg+='<polyline points="'+p+'" fill="none" stroke="'+(n===5?"#e7edf7":"#f2c66d")+'" stroke-width="1.4"/>'});
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="成交量柱与成交量均线">'+svg+'</svg>';
+ }
+ if(kind==="MACD"){series=[{v:t.dif,color:"#e7edf7"},{v:t.dea,color:"#f2c66d"}];vals.push(...t.macd.filter(Number.isFinite),...t.dif.filter(Number.isFinite),...t.dea.filter(Number.isFinite))}
+ if(kind==="KDJ")series=[{v:t.k,color:"#e7edf7"},{v:t.d,color:"#f2c66d"},{v:t.j,color:"#b99aff"}];
+ if(kind==="RSI")series=[{v:t.rsi[6],color:"#e7edf7"},{v:t.rsi[12],color:"#f2c66d"},{v:t.rsi[24],color:"#b99aff"}];
+ if(kind==="BIAS")series=[{v:t.bias[6],color:"#e7edf7"},{v:t.bias[12],color:"#f2c66d"},{v:t.bias[24],color:"#b99aff"}];
+ if(kind==="CCI")series=[{v:t.cci,color:"#e7edf7"}];if(kind==="WR")series=[{v:t.wr,color:"#e7edf7"}];
+ series.forEach(s=>vals.push(...s.v.filter(Number.isFinite)));if(!vals.length)return '<div class="chart-empty">指标样本不足</div>';
+ if(kind==="RSI"||kind==="KDJ")vals.push(0,100);if(kind==="WR")vals.push(-100,0);
+ let lo=Math.min(...vals),hi=Math.max(...vals);if(lo===hi){lo-=1;hi+=1}if(kind==="MACD"){const m=Math.max(Math.abs(lo),Math.abs(hi),.01);lo=-m;hi=m}const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
+ const x=i=>L+(i+.5)*(W-L-R)/bars.length,y=v=>T+(hi-v)*(H-T-B)/(hi-lo);let svg='';
+ if(lo<0&&hi>0){const yy=y(0);svg+='<line x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'" stroke="#42536b" stroke-dasharray="3 4"/>'}
+ if(kind==="MACD"){const step=(W-L-R)/bars.length,bw=Math.max(2,Math.min(10,step*.58));t.macd.forEach((v,i)=>{if(!Number.isFinite(v))return;const yy=y(v),zero=y(0),color=v>=0?"#ff6678":"#27c58b";svg+='<rect x="'+(x(i)-bw/2)+'" y="'+Math.min(yy,zero)+'" width="'+bw+'" height="'+Math.max(1,Math.abs(zero-yy))+'" fill="'+color+'" fill-opacity=".75"/>'})}
+ series.forEach(s=>{const p=s.v.map((v,i)=>Number.isFinite(v)?x(i)+","+y(v):null).filter(Boolean).join(" ");if(p)svg+='<polyline points="'+p+'" fill="none" stroke="'+s.color+'" stroke-width="1.5"/>'});
+ return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+safe(indicatorNames[kind])+'">'+svg+'</svg>';
+}
+function latestIndicatorText(t,kind){
+ const last=a=>a.length&&Number.isFinite(a[a.length-1])?fmt(a[a.length-1],2):"--";
+ if(kind==="VOL")return "VOL "+(t.volMa[5].length?fmt(t.volMa[5][t.volMa[5].length-1],0):"--")+" · MA5 "+last(t.volMa[5])+" · MA10 "+last(t.volMa[10]);
+ if(kind==="MACD")return "DIF "+last(t.dif)+" · DEA "+last(t.dea)+" · MACD "+last(t.macd);
+ if(kind==="KDJ")return "K "+last(t.k)+" · D "+last(t.d)+" · J "+last(t.j);
+ if(kind==="RSI")return "RSI6 "+last(t.rsi[6])+" · RSI12 "+last(t.rsi[12])+" · RSI24 "+last(t.rsi[24]);
+ if(kind==="BIAS")return "BIAS6 "+last(t.bias[6])+"% · BIAS12 "+last(t.bias[12])+"% · BIAS24 "+last(t.bias[24])+"%";
+ if(kind==="CCI")return "CCI14 "+last(t.cci);return "WR14 "+last(t.wr);
+}
+function renderIndexCharts(payload){
+ if(!payload||!Array.isArray(payload.indexes))return;
+ const label={day:"日K",week:"周K",month:"月K"}[payload.period]||"K线";
+ $("indexChartStatus").textContent=label+" · "+payload.indexes.filter(x=>x.bars&&x.bars.length).length+"/4 指数K线可用 · "+new Date(payload.timestamp).toLocaleTimeString("zh-CN");
+ payload.indexes.forEach((item,i)=>{
+  const bars=Array.isArray(item.bars)?item.bars:[],q=item.quote||{},last=bars[bars.length-1]||{};
+  $("idxPrice"+i).textContent=fmt(q.price);
+  const delta=Number.isFinite(Number(q.changeValue))?(Number(q.changeValue)>0?"+":"")+fmt(q.changeValue,2)+" · ":"";
+  $("idxChange"+i).textContent=delta+pct(q.change);$("idxChange"+i).className=cls(Number(q.change));
+  $("idxQuoteTime"+i).textContent=q.price===null||q.price===undefined?"报价暂缺":new Date(q.timestamp||payload.timestamp).toLocaleTimeString("zh-CN");
+  const amount=Number.isFinite(Number(q.amount))?Number(q.amount):Number.isFinite(Number(last.amount))?Number(last.amount):null;
+  const stats=[["开盘",q.open,0],["最高",q.high,0],["最低",q.low,0],["换手率",q.turnoverRate,1],["成交额",amount===null?null:amount/1e8,2],["量比",q.volumeRatio,0]];
+  $("idxStats"+i).innerHTML=stats.map((v,j)=>'<div title="'+(j===3||j===5?"指数行情源未提供该字段，不作推算":"")+'"><span>'+v[0]+'</span><b>'+(v[1]===null||v[1]===undefined?"--":j===3?fmt(v[1],2)+"%":j===4?fmt(v[1],2)+"亿":fmt(v[1],2))+'</b></div>').join("");
+  if(bars.length<2){$("idxMain"+i).innerHTML='<div class="chart-empty">'+safe(item.error&&item.error.message||"K线数据暂不可用")+'</div>';$("idxSub"+i).innerHTML="";$("idxMa"+i).textContent="均线样本不足";$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];$("idxSubValues"+i).textContent="--";$("idxFoot"+i).textContent="行情源："+safe(item.source||"未知");return}
+  const t=calculateIndexIndicators(bars);
+  $("idxMa"+i).innerHTML=[5,10,20,60].map(n=>'<span class="ma-color ma-'+n+'">MA'+n+' <b>'+fmt(t.ma[n][t.ma[n].length-1])+'</b></span>').join("");
+  $("idxMain"+i).innerHTML=drawIndexMain(bars,t);$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];
+  $("idxSubValues"+i).textContent=latestIndicatorText(t,indexChartIndicator);$("idxSub"+i).innerHTML=drawIndexSub(bars,t,indexChartIndicator);
+  $("idxFoot"+i).textContent="数据源："+safe(item.source||"腾讯财经K线")+" · "+bars.length+" 根 · 最新 "+safe(last.time||"日期未知")+"；指数换手率/量比缺失时显示 --。";
+ });
+}
+function updateIndexChartQuotes(indexes){
+ if(!indexChartPayload||!Array.isArray(indexes))return;
+ const byCode=new Map(indexes.map(x=>[String(x.code||""),x]));
+ indexChartPayload.indexes.forEach(item=>{
+  const o=byCode.get(item.code);if(!o)return;
+  item.quote={...(item.quote||{}),price:o.price,change:o.change,changeValue:o.changeValue,open:o.open,high:o.high,low:o.low,amount:o.amount??item.quote?.amount,volume:o.volume??item.quote?.volume,turnoverRate:o.turnoverRate??item.quote?.turnoverRate,volumeRatio:o.volumeRatio??item.quote?.volumeRatio,timestamp:lastOverview&&lastOverview.timestamp};
+  const bars=item.bars||[],last=bars[bars.length-1],d=String(last&&last.time||"").replace(/\D/g,"").slice(0,8),date=shanghaiTradeDateClient();
+  if(last&&d&&periodKeyClient(d,indexChartPeriod)===periodKeyClient(date,indexChartPeriod)&&Number.isFinite(Number(o.price))){
+   last.close=Number(o.price);if(Number.isFinite(Number(o.open)))last.open=Number(o.open);
+   if(Number.isFinite(Number(o.high)))last.high=Math.max(Number(last.high)||Number(o.high),Number(o.high),Number(o.price));
+   if(Number.isFinite(Number(o.low)))last.low=Math.min(Number(last.low)||Number(o.low),Number(o.low),Number(o.price));
+   if(Number.isFinite(Number(o.amount)))last.amount=Number(o.amount);if(Number.isFinite(Number(o.volume)))last.volume=Number(o.volume);last.intraday=true;
+  }
+ });
+ renderIndexCharts(indexChartPayload);
+}
+function shanghaiTradeDateClient(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+p.month+p.day}
+function periodKeyClient(v,p){const d=String(v||"").replace(/\D/g,"").slice(0,8);if(p==="month")return d.slice(0,6);if(p==="week"&&d.length===8){const date=new Date(Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8)));date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));return date.toISOString().slice(0,10)}return d}
+async function loadIndexCharts(period){
+ indexChartPeriod=period||indexChartPeriod;const req=++indexChartRequest;
+ document.querySelectorAll("[data-index-period]").forEach(b=>{const active=b.dataset.indexPeriod===indexChartPeriod;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
+ $("indexChartStatus").textContent=({day:"日K",week:"周K",month:"月K"}[indexChartPeriod]||"K线")+" · 正在加载四大指数";
+ try{const d=await api("/api/market?type=indexCharts&period="+encodeURIComponent(indexChartPeriod));if(req!==indexChartRequest)return;indexChartPayload=d;if(lastOverview&&Array.isArray(lastOverview.indexes))updateIndexChartQuotes(lastOverview.indexes);else renderIndexCharts(d)}
+ catch(e){if(req!==indexChartRequest)return;$("indexChartStatus").textContent="K线数据暂不可用";[0,1,2,3].forEach(i=>{$("idxMain"+i).innerHTML='<div class="chart-empty">'+safe(e.message)+'</div>';$("idxFoot"+i).textContent="等待下一轮重试"})}
+}
+
 async function api(url){const r=await fetch(url,{cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok&&r.status!==206&&!(r.status===503&&d.status==="offline")){const e=d.error;throw Error(typeof e==="string"?e:e&&e.message?e.message+(e.code?" ("+e.code+")":""):"行情请求失败，HTTP "+r.status)}return d}
 function renderIndexes(a){$("indexes").innerHTML=a.map(x=>'<article><div class="idx-name">'+safe(x.name)+'</div><div class="price">'+fmt(x.price)+'</div><b class="'+cls(x.change)+'">'+pct(x.change)+'</b><div class="ma"><span>MA5<b>'+fmt(x.ma5)+'</b></span><span>MA10<b>'+fmt(x.ma10)+'</b></span><span>MA20<b>'+fmt(x.ma20)+'</b></span></div></article>').join("")}
 function rows(id,a){
@@ -523,8 +629,10 @@ async function importReviewJournal(file){
   renderReviewJournal();
 }
 
-async function refresh(){try{const d=await api("/api/market?type=overview");lastOverview=d;renderDataQuality(d);updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
+async function refresh(){try{const d=await api("/api/market?type=overview");lastOverview=d;renderDataQuality(d);updateIntradaySnapshots(d);updateIndexChartQuotes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1";if(!indexChartPayload||indexChartPayload.period!==indexChartPeriod)await loadIndexCharts(indexChartPeriod)}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
+document.querySelectorAll("[data-index-period]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.indexPeriod!==indexChartPeriod)loadIndexCharts(b.dataset.indexPeriod)}));
+document.querySelectorAll("[data-index-indicator]").forEach(b=>b.addEventListener("click",()=>{indexChartIndicator=b.dataset.indexIndicator;document.querySelectorAll("[data-index-indicator]").forEach(x=>{const active=x.dataset.indexIndicator===indexChartIndicator;x.classList.toggle("active",active);x.setAttribute("aria-pressed",String(active))});if(indexChartPayload)renderIndexCharts(indexChartPayload)}));
 $("stockForm").addEventListener("submit",async e=>{
   e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";
   try{
