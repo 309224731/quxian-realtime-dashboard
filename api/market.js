@@ -92,7 +92,7 @@ async function tencentMinute(symbol,limit=240) {
   const onlyLatestSession=points=>{
     if(!points.length)return points;
     const stamp=String(points[points.length-1].time||"");
-    if(!/^\\d{8}/.test(stamp))return points;
+    if(!/^\d{8}/.test(stamp))return points;
     const day=stamp.slice(0,8);
     return points.filter(p=>String(p.time||"").startsWith(day));
   };
@@ -125,7 +125,7 @@ async function tencentMinute(symbol,limit=240) {
     if(arr.length){
       let lastVol=0;
       const points=arr.map(line=>{
-        const p=String(line).trim().split(/\\s+/);
+        const p=String(line).trim().split(/\s+/);
         const price=n(p[1]),cumulativeVol=n(p[2])||0;
         const volume=Math.max(0,cumulativeVol-lastVol);
         lastVol=cumulativeVol;
@@ -475,7 +475,7 @@ async function overview() {
   const previousRaw=jobs[7].status==="fulfilled"?jobs[7].value:null;
   const previousFeedback=previousLimitUpFeedback(previousRaw,eventResult,stocks,shanghaiTradeDate());
   const tradeDate=shanghaiTradeDate();
-  const dayKey=value=>String(value||"").replace(/\\D/g,"").slice(0,8);
+  const dayKey=value=>String(value||"").replace(/\D/g,"").slice(0,8);
   const indexes=IDX.map((it,i)=>{
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
@@ -556,18 +556,66 @@ async function overview() {
     }
   };
 }
+async function sinaStockQuote(symbol) {
+  const url="https://hq.sinajs.cn/list="+encodeURIComponent(symbol);
+  const r=await fetch(url,{
+    headers:{
+      "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+      "Referer":"https://finance.sina.com.cn/"
+    },
+    signal:AbortSignal.timeout(3500)
+  });
+  const bytes=await r.arrayBuffer();
+  if(!r.ok)throw new Error("新浪备用报价 HTTP "+r.status);
+  const body=new TextDecoder("gbk").decode(bytes);
+  const match=body.match(new RegExp("hq_str_"+symbol+"=\"([^\"]*)\""));
+  if(!match||!match[1])throw new Error("新浪未返回该股票报价");
+  const p=match[1].split(",");
+  if(p.length<6)throw new Error("新浪股票报价字段不完整");
+  const previous=n(p[2]),price=n(p[3]);
+  const change=price!==null&&previous!==null?price-previous:null;
+  const changePct=change!==null&&previous>0?change/previous*100:null;
+  return {
+    f12:symbol.slice(2),f14:p[0]||symbol.slice(2),f2:price,f3:changePct,f4:change,
+    // 新浪备用报价不混用未确认单位的成交量字段，避免生成错误VWAP。
+    f5:null,f6:null,f15:n(p[4]),f16:n(p[5]),f17:n(p[1]),f18:previous
+  };
+}
+async function stockQuote(symbol) {
+  let tencentError=null;
+  if(!symbol.startsWith("bj")){
+    try{
+      const quotes=await tencentQuote([symbol]);
+      const q=quotes[symbol];
+      const name=String(q&&q.f14||"").trim();
+      if(q&&q.f2!==null&&name&&!name.includes("\uFFFD")&&!/[?]{2,}/.test(name)){
+        return {quote:q,source:"腾讯财经",fallbackError:null};
+      }
+      tencentError={message:"腾讯未返回有效现价或可识别的股票名称",code:null};
+    }catch(e){tencentError=errInfo(e)}
+  }else{
+    tencentError={message:"腾讯公开行情暂不支持北交所代码",code:null};
+  }
+  try{
+    const q=await sinaStockQuote(symbol);
+    if(q.f2===null)throw new Error("新浪未返回有效现价");
+    return {quote:q,source:"新浪财经备用",fallbackError:tencentError};
+  }catch(e){
+    const backupError=errInfo(e);
+    throw new Error("个股报价不可用；腾讯："+(tencentError&&tencentError.message||"未返回有效报价")+"；新浪："+backupError.message);
+  }
+}
 async function stockDetail(code) {
   const c=String(code||"").replace(/\D/g,"");
-  if(c.length!==6)throw new Error("请输入6位A股代码");
-  const symbol=/^(6|9)/.test(c)?"sh"+c:"sz"+c;
+  if(c.length!==6||!isAShareCode(c))throw new Error("请输入有效的6位沪深京A股代码");
+  const symbol=/^(4|8|92)/.test(c)?"bj"+c:/^(6|9)/.test(c)?"sh"+c:"sz"+c;
   const [quoteResult,minuteResult,dailyResult]=await Promise.allSettled([
-    tencentQuote([symbol]),
+    stockQuote(symbol),
     tencentMinute(symbol,240),
     tencentKline(symbol,"day",60)
   ]);
   if(quoteResult.status!=="fulfilled")throw quoteResult.reason;
-  const quotes=quoteResult.value;
-  const q=quotes[symbol];if(!q)throw new Error("腾讯行情未返回该股票");
+  const {quote:q,source:quoteSource,fallbackError:quoteFallbackError}=quoteResult.value;
   const minute=minuteResult.status==="fulfilled"?minuteResult.value:[];
   const daily=dailyResult.status==="fulfilled"?dailyResult.value:[];
   const multiplier=volumeShareMultiplier(symbol);
@@ -593,13 +641,14 @@ async function stockDetail(code) {
   const safeName=String(q.f14||"").trim();
   const name=safeName&&!safeName.includes("\uFFFD")&&!/[?]{2,}/.test(safeName)?safeName:c;
   return {
-    quote:{code:q.f12,name,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
+    quote:{code:q.f12||c,name,price:q.f2,change:q.f3,open:q.f17,high:q.f15,low:q.f16},
     intraday,sessionVwap:quoteVwap??(last?last.vwap:null),
     sessionVwapSource:quoteVwap!==null?"腾讯实时成交额/成交量":last?"分钟K线典型价估算":"数据不足",
     vwap30:{value:last?last.vwap30:null,windowMinutes:30,validBars:valid30,ready:!!(last&&last.vwap30!==null),source:"分钟K线典型价×成交量估算"},
     volumeUnit:multiplier===1?"股":"手",
     mas:mas(daily),
     diagnostics:{
+      quoteSource,quoteFallbackError,
       minuteAvailable:minuteResult.status==="fulfilled",
       minuteError:minuteResult.status==="rejected"?errInfo(minuteResult.reason):null,
       dailyAvailable:dailyResult.status==="fulfilled",

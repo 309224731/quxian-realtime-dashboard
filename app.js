@@ -138,7 +138,7 @@ function renderStrategyAudit(d){
   a.forEach(x=>{
     const bars=Array.isArray(x.dailyBars)?x.dailyBars:[];
     const prev=bars.length>=2?bars[bars.length-2]:null,cur=bars.length>=2?bars[bars.length-1]:null;
-    const curDate=cur?String(cur.time||"").replace(/\\D/g,"").slice(0,8):"";
+    const curDate=cur?String(cur.time||"").replace(/\D/g,"").slice(0,8):"";
     if(!prev||!cur||curDate!==today){
       candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>实时OHLC不可用，且日K未更新到今日</small></span><span>反包：数据不足</span><span>下探反弹：数据不足</span></div>');
       return;
@@ -369,6 +369,7 @@ $("stockForm").addEventListener("submit",async e=>{
     const pts=d.intraday||[],vals=pts.map(x=>x.close),vwap=pts.map(x=>x.vwap),vwap30=pts.map(x=>x.vwap30);
     const last=pts[pts.length-1]||{},price=Number(q.price);
     const sessionValue=Number.isFinite(d.sessionVwap)?d.sessionVwap:null,rollingValue=Number.isFinite(d.vwap30&&d.vwap30.value)?d.vwap30.value:null;
+    const diagnostics=d.diagnostics||{},dataStatus="报价："+(diagnostics.quoteSource||"未知")+(diagnostics.quoteFallbackError?"（已启用备用报价）":"")+"；分钟K线："+(diagnostics.minuteAvailable?"可用":"不可用")+"；日K："+(diagnostics.dailyAvailable?"可用":"不可用");
     const relation=(v)=>v===null?"数据不足":price>v?"现价在线上方":price<v?"现价在线下方":"现价贴近均价";
     const status30=rollingValue===null?"近30分钟有效样本不足（有效 "+(d.vwap30&&d.vwap30.validBars||0)+"/30 根）":relation(rollingValue);
     const statusSession=relation(sessionValue);
@@ -377,6 +378,7 @@ $("stockForm").addEventListener("submit",async e=>{
       '<p>MA5 / MA10 / MA20：'+fmt(d.mas.ma5)+' / '+fmt(d.mas.ma10)+' / '+fmt(d.mas.ma20)+'</p>'+
       '<p>实时累计VWAP：'+fmt(sessionValue)+'（'+safe(statusSession)+'；'+safe(d.sessionVwapSource||"来源未注明")+'）</p>'+
       '<p>近30分钟滚动VWAP估算：'+fmt(rollingValue)+'（'+safe(status30)+'）</p>'+
+      '<p class="data-note">数据状态：'+safe(dataStatus)+'</p>'+
       '<div id="stockChart" style="height:190px"></div>'+
       '<small>图例：蓝线=1分钟价格；黄虚线=分钟K线典型价估算累计均价；紫虚线=近30分钟滚动均价估算。页面文字中的实时累计VWAP优先使用行情快照成交额÷成交量。分钟K线缺少逐笔成交额，估算线不等于精确逐笔VWAP；均不是博主原始规则或自动买卖信号。成交量单位：'+safe(d.volumeUnit||"接口原始单位")+'。</small>';
     if(vals.some(Number.isFinite)){
