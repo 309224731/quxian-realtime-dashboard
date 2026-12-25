@@ -212,7 +212,7 @@ function renderSentimentScore(d){
     const score=limitUp/(limitUp+limitDown)*100;
     parts.push({name:"涨跌停平衡",score,weight:weights.limits,detail:"涨停 "+limitUp+" 只 / 跌停 "+limitDown+" 只（当前报价估算）"});
   }
-  if(events&&events.ok===true&&Number.isFinite(Number(events.breakRate))){
+  if(events&&events.ok===true&&events.breakRate!==null&&events.breakRate!==undefined&&Number.isFinite(Number(events.breakRate))){
     const rate=Math.max(0,Math.min(100,Number(events.breakRate)));
     parts.push({name:"封板稳定度",score:100-rate,weight:weights.breaks,detail:"炸板率 "+fmt(rate,1)+"% · 最高连板 "+(events.maxStreak===null||events.maxStreak===undefined?"未知":events.maxStreak+"板")});
   }
