@@ -134,7 +134,7 @@ function renderStrategyAudit(d){
     $("auditVolumeDetail").textContent=vol.reason+"；不以全天成交额预测代替。";
   }
   const candleRows=[];
-  let engulfNames=[],pullbackNames=[];
+  let engulfNames=[],pullbackNames=[],volumeEngulfNames=[],shrinkReboundNames=[];
   a.forEach(x=>{
     const bars=Array.isArray(x.dailyBars)?x.dailyBars:[];
     const prev=bars.length>=2?bars[bars.length-2]:null,cur=bars.length>=2?bars[bars.length-1]:null;
@@ -144,7 +144,6 @@ function renderStrategyAudit(d){
       return;
     }
     const rawVals=[prev.open,prev.close,cur.open,cur.close,cur.high,cur.low];
-    const vals=rawVals.map(Number);
     if(!rawVals.every(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v)))){
       candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+'</small></span><span>反包：OHLC不完整</span><span>下探反弹：OHLC不完整</span></div>');
       return;
@@ -154,17 +153,27 @@ function renderStrategyAudit(d){
     const lowerRebound=Number(cur.open)<Number(prev.close)&&Number(cur.low)<Number(cur.open)&&Number(cur.close)>Number(cur.open);
     const range=Number(cur.high)-Number(cur.low),lowerWick=Math.max(0,Math.min(Number(cur.open),Number(cur.close))-Number(cur.low));
     const lowerShare=range>0?lowerWick/range*100:null;
+    const amountRatio=confirmed&&Number.isFinite(Number(cur.amount))&&Number(cur.amount)>0&&Number.isFinite(Number(prev.amount))&&Number(prev.amount)>0
+      ?Number(cur.amount)/Number(prev.amount):null;
+    const recentDecline=bars.length>=5&&Number.isFinite(Number(bars[bars.length-5].close))&&Number(prev.close)<Number(bars[bars.length-5].close);
+    const volumeEngulf=engulf&&amountRatio!==null&&amountRatio>=1.10;
+    const shrinkRebound=recentDecline&&curBull&&amountRatio!==null&&amountRatio<1;
     if(engulf)engulfNames.push(x.name);
     if(lowerRebound)pullbackNames.push(x.name);
-    const engulfText=engulf?"实体反包候选":prevBear&&curBull?"阳线修复，未覆盖前阴实体":"未形成严格实体反包";
-    const pullText=lowerRebound?"低开下探后收复开盘"+(lowerShare===null?"":" · 下影/振幅 "+fmt(lowerShare,0)+"%"):"未同时出现低开、下探与收复";
-    candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+' · '+safe(cur.source||"指数日K")+(cur.intraday?(confirmed?" · 收盘后待确认":" · 盘中候选"):" · 历史K线")+'</small></span><span>'+safe(engulfText)+'</span><span>'+safe(pullText)+'</span></div>');
+    if(volumeEngulf)volumeEngulfNames.push(x.name);
+    if(shrinkRebound)shrinkReboundNames.push(x.name);
+    const volumeText=amountRatio===null?(confirmed?"成交额数据不足":"收盘后核验成交额"):("成交额 "+pct((amountRatio-1)*100)+" · "+(amountRatio>=1.10?"放量≥10%":amountRatio<1?"较前日缩量":"量能接近前日"));
+    const engulfText=(engulf?"实体反包候选":prevBear&&curBull?"阳线修复，未覆盖前阴实体":"未形成严格实体反包")+" · "+volumeText;
+    const pullText=(lowerRebound?"低开下探后收复开盘"+(lowerShare===null?"":" · 下影/振幅 "+fmt(lowerShare,0)+"%"):"未同时出现低开、下探与收复")+(shrinkRebound?" · 缩量反弹候选":recentDecline&&curBull&&amountRatio!==null&&amountRatio>=1?" · 反弹未缩量":"");
+    candleRows.push('<div class="audit-candle-row"><span><b>'+safe(x.name)+'</b><small>'+safe(cur.time)+' · '+safe(cur.source||"指数日K")+(cur.intraday?(confirmed?" · 收盘后观察":" · 盘中候选"):" · 历史K线")+'</small></span><span>'+safe(engulfText)+'</span><span>'+safe(pullText)+'</span></div>');
   });
   $("auditCandleRows").innerHTML=candleRows.length?candleRows.join(""):'<p class="empty-note">四大指数日K数据暂不可用。</p>';
-  $("auditEngulf").textContent=engulfNames.length?engulfNames.length+" 个指数出现候选":"未见严格反包";
-  $("auditEngulfDetail").textContent=engulfNames.length?engulfNames.join("、")+"；"+(confirmed?"日K收盘后仍需核验量能及前期K线口径。":"当前日K未收盘，只是盘中形态候选。"):"按AI严格实体覆盖定义，当前没有候选；不代表作者所指形态必然不存在。";
+  $("auditEngulf").textContent=engulfNames.length?engulfNames.length+" 个实体反包候选 · 放量确认 "+volumeEngulfNames.length+" 个":"未见严格反包";
+  $("auditEngulfDetail").textContent=engulfNames.length?engulfNames.join("、")+"；"+(confirmed?"仅当指数日K成交额可用且较前一日放大≥10%时记为放量确认。":"当前日K未收盘，成交额不可与上一完整交易日直接比较。")+"这是指数成交额代理，不等于作者原始全市场量能条件。":"按AI严格实体覆盖定义，当前没有候选；不代表作者所指形态必然不存在。";
   $("auditPullback").textContent=pullbackNames.length?pullbackNames.length+" 个指数有下探收复":"未见完整形态";
   $("auditPullbackDetail").textContent=pullbackNames.length?pullbackNames.join("、")+"；下影比例仅展示，不设博主未明确的硬阈值。此前周五调整幅度条件尚不能核验。":"需要同一指数同时满足低开、下探及收复开盘；作者要求的前序调整幅度仍未核验。";
+  $("auditShrinkRebound").textContent=shrinkReboundNames.length?shrinkReboundNames.length+" 个缩量反弹候选":"未见可确认候选";
+  $("auditShrinkReboundDetail").textContent=shrinkReboundNames.length?shrinkReboundNames.join("、")+"；AI代理定义为此前3个交易日净回落、当日收阳且当日成交额低于前一日。":"需有至少5根连续日K、此前3日净回落、当日收阳及完整日成交额；盘中不判定。";
   const m=d.market||{},up=Number(m.advances),down=Number(m.declines),valid=a.filter(x=>Number.isFinite(Number(x.change))),avg=valid.length===4?valid.reduce((s,x)=>s+Number(x.change),0)/4:null,net=Number.isFinite(up)&&Number.isFinite(down)?up-down:null;
   let decision="条件未形成完整组合，继续观察",detail="当前不输出模拟加仓或减仓结论；需等待收盘K线、完整成交额基准及区间条件。";
   if(ready&&under.length===4){
@@ -175,11 +184,50 @@ function renderStrategyAudit(d){
     detail="上涨家数少于下跌家数且四指数平均涨幅为负；AI独立判断为风险观察，不等同作者减仓指令。";
   }else if((vol.daily&&vol.daily.rate>=10&&engulfNames.length)||(vol.intraday&&vol.intraday.rate>=10&&engulfNames.length)){
     decision="出现量价候选，等待收盘复核";
-    detail="同期量能代理与至少一个指数实体反包观察同时出现；尚缺作者指定历史K线强度、区间位置及日终确认，不生成加仓信号。";
+    detail="全市场同期成交额代理与至少一个指数实体反包观察同时出现；尚缺作者指定历史K线强度、区间位置及日终确认，不生成加仓信号。";
   }
   $("auditDecision").textContent=decision;
   $("auditDecisionDetail").textContent=detail;
 }
+
+function renderSentimentScore(d){
+  const m=d.market||{},a=d.indexes||[],events=d.limitEvents||null;
+  const weights={breadth:35,trend:25,limits:20,breaks:20};
+  const parts=[];
+  const coverage=Number(m.quoteCoveragePercent);
+  const advances=Number(m.advances),declines=Number(m.declines);
+  if(Number.isFinite(coverage)&&coverage>=95&&Number.isFinite(advances)&&Number.isFinite(declines)&&advances+declines>0){
+    const score=advances/(advances+declines)*100;
+    parts.push({name:"市场广度",score,weight:weights.breadth,detail:"上涨占比 "+fmt(score,1)+"%（有效报价覆盖 "+fmt(coverage,1)+"%）"});
+  }
+  const maKeys=["ma5","ma10","ma20"];
+  const trendReady=a.length===4&&a.every(x=>[x.price,...maKeys.map(k=>x[k])].every(v=>v!==null&&v!==undefined&&Number.isFinite(Number(v))));
+  if(trendReady){
+    const above=a.reduce((sum,x)=>sum+maKeys.filter(k=>Number(x.price)>=Number(x[k])).length,0);
+    const score=above/12*100;
+    parts.push({name:"指数均线",score,weight:weights.trend,detail:above+"/12 项指数-均线比较在上方"});
+  }
+  const limitUp=Number(m.limitUp),limitDown=Number(m.limitDown);
+  if(Number.isFinite(coverage)&&coverage>=95&&Number.isFinite(limitUp)&&Number.isFinite(limitDown)&&limitUp+limitDown>0){
+    const score=limitUp/(limitUp+limitDown)*100;
+    parts.push({name:"涨跌停平衡",score,weight:weights.limits,detail:"涨停 "+limitUp+" 只 / 跌停 "+limitDown+" 只（当前报价估算）"});
+  }
+  if(events&&events.ok===true&&Number.isFinite(Number(events.breakRate))){
+    const rate=Math.max(0,Math.min(100,Number(events.breakRate)));
+    parts.push({name:"封板稳定度",score:100-rate,weight:weights.breaks,detail:"炸板率 "+fmt(rate,1)+"% · 最高连板 "+(events.maxStreak===null||events.maxStreak===undefined?"未知":events.maxStreak+"板")});
+  }
+  const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0);
+  const score=availableWeight?parts.reduce((sum,p)=>sum+p.score*p.weight,0)/availableWeight:null;
+  let grade="数据覆盖不足 · 暂不评级";
+  if(score!==null&&availableWeight>=80)grade=score>=70?"情绪偏强":score>=55?"情绪改善":score>=45?"中性震荡":score>=30?"情绪偏弱":"情绪较弱";
+  $("sentimentScore").textContent=score===null?"--":fmt(score,1);
+  $("sentimentGrade").textContent=grade;
+  $("sentimentCoverage").textContent="评分项覆盖权重 "+availableWeight+"% · "+parts.length+"/4 项可用";
+  $("sentimentMeter").style.width=score===null?"0%":Math.max(0,Math.min(100,score))+"%";
+  $("sentimentBreakdown").innerHTML=parts.length?parts.map(p=>'<div class="sentiment-part"><span><b>'+safe(p.name)+'</b><small>'+safe(p.detail)+'</small></span><strong>'+fmt(p.score,0)+'/100</strong><i><em style="width:'+Math.max(0,Math.min(100,p.score))+'%"></em></i></div>').join(""):'<p class="empty-note">有效行情覆盖不足，暂不计算市场情绪参考分。</p>';
+  $("sentimentMethod").textContent="AI量化假设：市场广度35%、指数均线25%、涨跌停平衡20%、封板稳定度20%；仅对可用项重新归一化。覆盖权重低于80%时不评级。评分不是曲线超哥原始规则，也不是买卖信号。";
+}
+
 function marketStructure(d){const m=d.market||{},a=d.indexes||[],up=Number(m.advances||0),down=Number(m.declines||0),flat=Number(m.unchanged||0),known=up+down+flat,directional=up+down,net=up-down,share=directional?up/directional*100:null;const valid=a.filter(x=>x.price!==null&&x.change!==null).slice().sort((x,y)=>Number(y.change)-Number(x.change));const countAbove=key=>a.filter(x=>x.price!==null&&x[key]!==null&&Number(x.price)>=Number(x[key])).length;const ma5=countAbove("ma5"),ma10=countAbove("ma10"),ma20=countAbove("ma20");$("breadthNet").textContent=known?(net>0?"+":"")+net.toLocaleString("zh-CN")+" 家":"--";$("breadthRatio").textContent=known?"上涨 "+up.toLocaleString("zh-CN")+" · 下跌 "+down.toLocaleString("zh-CN")+" · 平盘 "+flat.toLocaleString("zh-CN"):"上涨家数 - 下跌家数";$("upShare").textContent=share===null?"--":fmt(share,1)+"%";$("upDownRatio").textContent=directional?"上涨/下跌比 "+fmt(up/Math.max(1,down),2)+" · 有涨跌幅 "+directional.toLocaleString("zh-CN")+" 家":"上涨 /（上涨 + 下跌）";$("strongestIndex").textContent=valid.length?valid[0].name+" "+pct(valid[0].change):"--";$("weakestIndex").textContent=valid.length?"相对最弱指数："+valid[valid.length-1].name+" "+pct(valid[valid.length-1].change):"相对最弱指数：--";$("maPosition").textContent="MA5 "+ma5+"/"+a.filter(x=>x.price!==null&&x.ma5!==null).length;$("maPositionDetail").textContent="MA10 "+ma10+"/"+a.filter(x=>x.price!==null&&x.ma10!==null).length+" · MA20 "+ma20+"/"+a.filter(x=>x.price!==null&&x.ma20!==null).length;const avg=valid.length?valid.reduce((s,x)=>s+Number(x.change),0)/valid.length:null,positive=valid.filter(x=>Number(x.change)>0).length;let note="指数与个股广度暂未形成明确方向，继续观察盘中变化。";if(known&&avg!==null){if(net<0&&avg>0)note="指数平均涨幅为正，但下跌家数多于上涨家数，呈现指数与个股广度背离；留意权重指数支撑与个股下跌扩散。";else if(net>0&&avg<0)note="上涨家数多于下跌家数，但四指数平均涨幅为负，个股广度暂好于指数；观察指数能否跟随修复。";else if(net>0)note="上涨家数占优，指数平均涨跌幅 "+pct(avg)+"，指数与个股广度方向暂一致；仍需成交额同期比较及涨停梯队确认持续性。";else if(net<0)note="下跌家数占优，指数平均涨跌幅 "+pct(avg)+"，市场广度偏弱；观察下跌是否继续扩散及跌停家数变化。";else note="上涨与下跌家数接近，指数平均涨跌幅 "+pct(avg)+"，暂按震荡分化观察。";} $("marketNarrative").textContent=note; $("relativeStrength").innerHTML=valid.length?valid.map((x,i)=>'<div class="relative-row"><span><b>'+(i+1)+'. '+safe(x.name)+'</b></span><span class="'+cls(Number(x.change))+'">'+pct(x.change)+'</span><small>现价 '+fmt(x.price)+'</small></div>').join(""):"<p class='empty-note'>指数涨跌幅数据暂不可用。</p>";}
 
 const SNAPSHOT_KEY="quxian_a_share_intraday_snapshots_v1";
@@ -360,7 +408,7 @@ function exportIntradaySnapshots(){
 
 function draw(el,pts,title){const v=pts.map(x=>Number(x.close)).filter(Number.isFinite);if(!v.length){el.textContent="暂无分时数据，可能尚未开盘";return}let lo=Math.min(...v),hi=Math.max(...v);if(lo===hi){lo-=1;hi+=1}const pad=(hi-lo)*.12;lo-=pad;hi+=pad;const w=800,h=230,L=55,R=12,T=12,B=24,x=i=>L+i*(w-L-R)/Math.max(1,v.length-1),y=z=>T+(hi-z)*(h-T-B)/(hi-lo),poly=v.map((z,i)=>x(i).toFixed(1)+","+y(z).toFixed(1)).join(" ");el.innerHTML='<svg viewBox="0 0 800 230" role="img" aria-label="'+safe(title)+'"><line x1="'+L+'" y1="'+y(hi)+'" x2="'+(w-R)+'" y2="'+y(hi)+'" stroke="#293b54" stroke-dasharray="4 5"/><line x1="'+L+'" y1="'+y((hi+lo)/2)+'" x2="'+(w-R)+'" y2="'+y((hi+lo)/2)+'" stroke="#293b54" stroke-dasharray="4 5"/><polyline points="'+poly+'" fill="none" stroke="#6baeff" stroke-width="2.4" stroke-linejoin="round"/></svg>'}
 async function loadChart(code){secid=code;$("chartTitle").textContent=(names[code]||"指数")+" · 分时走势";try{const d=await api("/api/market?type=intraday&secid="+encodeURIComponent(code));draw($("chart"),d.points,names[code]);$("chartTime").textContent="抓取时间："+new Date(d.timestamp).toLocaleTimeString("zh-CN");return true}catch(e){$("chart").textContent=e.message;$("chartTime").textContent="等待下一次自动重试";return false}}
-async function refresh(){try{const d=await api("/api/market?type=overview");updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
+async function refresh(){try{const d=await api("/api/market?type=overview");updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
 $("stockForm").addEventListener("submit",async e=>{
   e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";

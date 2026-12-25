@@ -480,16 +480,18 @@ async function overview() {
     const q=quoteResult&&quoteResult.quotes[it.symbol];
     const daily=jobs[i+2].status==="fulfilled"?jobs[i+2].value:[];
     const historical=daily.filter(x=>dayKey(x.time)&&dayKey(x.time)<tradeDate);
-    const quoteOhlc=q&&[q.f17,q.f15,q.f16,q.f2].every(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v)));
-    const quoteBar=quoteOhlc&&Number(q.f17)>0&&Number(q.f15)>=Math.max(Number(q.f17),Number(q.f2))&&Number(q.f16)<=Math.min(Number(q.f17),Number(q.f2))&&Number(q.f15)>=Number(q.f16)
-      ?{time:tradeDate,open:Number(q.f17),close:Number(q.f2),high:Number(q.f15),low:Number(q.f16),amount:q.f6??null,source:"指数实时行情OHLC",intraday:true}
-      :null;
     const klineToday=daily.find(x=>dayKey(x.time)===tradeDate);
-    const currentBar=quoteBar||(klineToday?{...klineToday,source:"当日日K接口",intraday:true}:null);
+    const quoteOhlc=q&&[q.f17,q.f15,q.f16,q.f2].every(v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v)));
+    const quoteAmount=Number.isFinite(Number(q&&q.f6))&&Number(q.f6)>0?Number(q.f6):null;
+    const dailyAmount=klineToday&&Number.isFinite(Number(klineToday.amount))&&Number(klineToday.amount)>0?Number(klineToday.amount):null;
+    const quoteBar=quoteOhlc&&Number(q.f17)>0&&Number(q.f15)>=Math.max(Number(q.f17),Number(q.f2))&&Number(q.f16)<=Math.min(Number(q.f17),Number(q.f2))&&Number(q.f15)>=Number(q.f16)
+      ?{time:tradeDate,open:Number(q.f17),close:Number(q.f2),high:Number(q.f15),low:Number(q.f16),amount:quoteAmount??dailyAmount,amountSource:quoteAmount!==null?"指数实时行情成交额":dailyAmount!==null?"当日日K接口成交额":"成交额不可用",volume:klineToday&&klineToday.volume!==null?klineToday.volume:null,source:"指数实时行情OHLC",intraday:true}
+      :null;
+    const currentBar=quoteBar||(klineToday?{...klineToday,amountSource:dailyAmount!==null?"当日日K接口成交额":"成交额不可用",source:"当日日K接口",intraday:true}:null);
     const barsForMa=currentBar?historical.concat(currentBar):daily;
     const dailyBars=currentBar
-      ?historical.slice(-1).concat(currentBar).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,source:x.source||"历史日K",intraday:!!x.intraday}))
-      :daily.slice(-2).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,source:"历史日K",intraday:false}));
+      ?historical.slice(-4).concat(currentBar).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,amountSource:x.amountSource||"历史日K成交额",volume:x.volume??null,source:x.source||"历史日K",intraday:!!x.intraday}))
+      :daily.slice(-5).map(x=>({time:x.time,open:x.open,close:x.close,high:x.high,low:x.low,amount:x.amount??null,amountSource:"历史日K成交额",volume:x.volume??null,source:"历史日K",intraday:false}));
     return q?{code:q.f12,name:it.name,price:q.f2,change:q.f3,changeValue:q.f4,...mas(barsForMa),dailyBars}:{code:it.secid,name:it.name,price:null,change:null,changeValue:null,...mas(daily),dailyBars};
   });
   const quoted=stocks.filter(s=>s.f2!==null&&s.f2>0&&s.f3!==null);
