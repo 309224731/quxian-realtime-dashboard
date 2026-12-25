@@ -408,7 +408,44 @@ function exportIntradaySnapshots(){
 
 function draw(el,pts,title){const v=pts.map(x=>Number(x.close)).filter(Number.isFinite);if(!v.length){el.textContent="暂无分时数据，可能尚未开盘";return}let lo=Math.min(...v),hi=Math.max(...v);if(lo===hi){lo-=1;hi+=1}const pad=(hi-lo)*.12;lo-=pad;hi+=pad;const w=800,h=230,L=55,R=12,T=12,B=24,x=i=>L+i*(w-L-R)/Math.max(1,v.length-1),y=z=>T+(hi-z)*(h-T-B)/(hi-lo),poly=v.map((z,i)=>x(i).toFixed(1)+","+y(z).toFixed(1)).join(" ");el.innerHTML='<svg viewBox="0 0 800 230" role="img" aria-label="'+safe(title)+'"><line x1="'+L+'" y1="'+y(hi)+'" x2="'+(w-R)+'" y2="'+y(hi)+'" stroke="#293b54" stroke-dasharray="4 5"/><line x1="'+L+'" y1="'+y((hi+lo)/2)+'" x2="'+(w-R)+'" y2="'+y((hi+lo)/2)+'" stroke="#293b54" stroke-dasharray="4 5"/><polyline points="'+poly+'" fill="none" stroke="#6baeff" stroke-width="2.4" stroke-linejoin="round"/></svg>'}
 async function loadChart(code){secid=code;$("chartTitle").textContent=(names[code]||"指数")+" · 分时走势";try{const d=await api("/api/market?type=intraday&secid="+encodeURIComponent(code));draw($("chart"),d.points,names[code]);$("chartTime").textContent="抓取时间："+new Date(d.timestamp).toLocaleTimeString("zh-CN");return true}catch(e){$("chart").textContent=e.message;$("chartTime").textContent="等待下一次自动重试";return false}}
-async function refresh(){try{const d=await api("/api/market?type=overview");updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
+
+function renderDataQuality(d){
+  const ts=Date.parse(d&&d.timestamp),age=Number.isFinite(ts)?Math.max(0,Date.now()-ts):null;
+  const ageText=age===null?"时间未知":age<60000?Math.round(age/1000)+" 秒前":Math.round(age/60000)+" 分钟前";
+  const m=d&&d.market||{},coverage=Number(m.quoteCoveragePercent),indexes=Array.isArray(d&&d.indexes)?d.indexes:[];
+  const validIndexes=indexes.filter(x=>x&&x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))).length;
+  const diagnostics=Array.isArray(d&&d.diagnostics)?d.diagnostics:[];
+  const failed=diagnostics.filter(x=>!x.ok);
+  const coreFailures=failed.filter(x=>x.source==="指数报价"||x.source==="新浪沪深京A股列表"||/日K$/.test(x.source||""));
+  const stale=age!==null&&age>120000;
+  let level="数据完整",tone="good",note="核心行情与辅助接口均通过本轮诊断。";
+  if(!d||d.status==="offline"){level="行情断连";tone="bad";note="本轮没有可用的核心行情数据；策略判断与同期成交额比较应暂停。"}
+  else if(stale||validIndexes<4||coreFailures.length||!Number.isFinite(coverage)||coverage<95){level="数据需核验";tone="bad";note="行情时间、四指数覆盖、核心接口或报价覆盖率存在问题；不要把缺失值当成0。"}
+  else if(d.status!=="online"||coverage<98||failed.length){level="主体可用 · 辅助项缺失";tone="warn";note="核心行情可用，但部分辅助接口或报价覆盖不完整；涨停梯队、炸板及历史反馈等项目按缺失处理。"}
+  $("qualityLevel").textContent=level;$("qualityLevel").className="quality-value "+tone;
+  $("qualityFreshness").textContent=ageText;
+  $("qualityCoverage").textContent=(Number.isFinite(coverage)?fmt(coverage,1)+"%":"--")+" · 指数 "+validIndexes+"/4";
+  $("qualityFailed").textContent=failed.length+" / "+diagnostics.length+" 项异常";
+  $("qualityTime").textContent="本轮抓取 "+(Number.isFinite(ts)?new Date(ts).toLocaleString("zh-CN",{hour12:false}):"时间未知");
+  const detail=x=>{
+    if(!x.ok){if(Array.isArray(x.failedPages)&&x.failedPages.length)return "失败分页："+x.failedPages.join("、");if(x.missing!==null&&x.missing!==undefined)return "缺少 "+x.missing+" · 重复 "+(x.duplicates||0);return x.error&&x.error.message?String(x.error.message):"接口未通过"}
+    if(x.rows!==null&&x.rows!==undefined)return "返回 "+x.rows+" 条";
+    if(x.received!==null&&x.received!==undefined)return "收到 "+x.received+(x.reported!==null&&x.reported!==undefined?" / "+x.reported:"")+" 条";
+    return "接口返回成功";
+  };
+  $("qualityRows").innerHTML=diagnostics.length?diagnostics.map(x=>'<div class="quality-row"><span class="quality-dot '+(x.ok?"good":"bad")+'"></span><b>'+safe(x.source||"未知接口")+'</b><span class="'+(x.ok?"quality-ok":"quality-bad")+'">'+(x.ok?"通过":"异常")+'</span><small>'+safe(detail(x))+'</small></div>').join(""):'<p class="empty-note">接口诊断明细暂不可用。</p>';
+  const names=failed.map(x=>x.source);
+  $("qualityNote").textContent=note+(names.length?" 异常项："+names.join("、")+"。":"")+" 数据时间仅表示本轮接口抓取时间，不代表交易所逐笔实时。";
+}
+function renderDataQualityError(error){
+  $("qualityLevel").textContent="行情请求失败";$("qualityLevel").className="quality-value bad";
+  $("qualityFreshness").textContent="本轮未更新";$("qualityCoverage").textContent="--";$("qualityFailed").textContent="请求异常";
+  $("qualityTime").textContent="等待下一轮重试";
+  $("qualityRows").innerHTML='<div class="quality-row"><span class="quality-dot bad"></span><b>行情总览接口</b><span class="quality-bad">异常</span><small>'+safe(error&&error.message||"请求失败")+'</small></div>';
+  $("qualityNote").textContent="未取得本轮行情总览；上一轮画面数据不能当作当前行情。";
+}
+
+async function refresh(){try{const d=await api("/api/market?type=overview");renderDataQuality(d);updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
 $("stockForm").addEventListener("submit",async e=>{
   e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";

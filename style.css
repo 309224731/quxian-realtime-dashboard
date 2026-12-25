@@ -98,3 +98,21 @@
 .sentiment-panel>.data-note{font-size:10px;line-height:1.6}
 @media(max-width:900px){.sentiment-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}.sentiment-score-head{grid-template-columns:140px 1fr}}
 @media(max-width:560px){.sentiment-panel{padding:12px}.sentiment-score-head{grid-template-columns:1fr;gap:9px}.sentiment-score-head b{font-size:28px}.sentiment-breakdown{gap:8px}.sentiment-part{padding:9px}.sentiment-part small{min-height:42px}}
+
+.quality-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.quality-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.quality-card label{display:block;color:var(--muted);font-size:11px}
+.quality-card b{display:block;font-size:18px;margin:9px 0 5px;line-height:1.35}
+.quality-card small{display:block;color:var(--muted);font-size:10px;line-height:1.5}
+.quality-value.good{color:var(--green)}.quality-value.warn{color:var(--amber)}.quality-value.bad{color:var(--red)}
+.quality-panel{margin:12px 0 18px;padding:16px 18px}
+.quality-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;margin:8px 0}
+.quality-row{display:grid;grid-template-columns:9px minmax(110px,1fr) auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:11px;min-width:0}
+.quality-row b{font-size:11px;overflow-wrap:anywhere}
+.quality-row small{grid-column:2/-1;color:var(--muted);font-size:10px;line-height:1.45}
+.quality-dot{width:7px;height:7px;border-radius:50%;display:block}
+.quality-dot.good{background:var(--green)}.quality-dot.bad{background:var(--red)}
+.quality-ok{color:var(--green)}.quality-bad{color:var(--red)}
+.quality-panel>.data-note{font-size:10px;line-height:1.65}
+@media(max-width:900px){.quality-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-rows{grid-template-columns:1fr}}
+@media(max-width:560px){.quality-grid{gap:8px}.quality-card{padding:11px}.quality-card b{font-size:15px}.quality-panel{padding:12px}.quality-row{grid-template-columns:8px minmax(90px,1fr) auto}}
