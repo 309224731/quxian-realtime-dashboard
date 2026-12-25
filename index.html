@@ -7,11 +7,15 @@
 <section class="panel index-chart-workbench">
   <div class="index-chart-toolbar">
     <div class="index-toolbar-group"><label>周期</label><div class="index-tabs" id="indexPeriodTabs">
-      <button type="button" data-index-period="day">日K</button><button type="button" data-index-period="week">周K</button><button type="button" data-index-period="month" class="active" aria-pressed="true">月K</button>
+      <button type="button" data-index-period="day" class="active" aria-pressed="true">日K</button><button type="button" data-index-period="week">周K</button><button type="button" data-index-period="month">月K</button>
     </div></div>
     <div class="index-toolbar-group"><label>副图指标</label><div class="index-tabs indicator-tabs" id="indexIndicatorTabs">
       <button type="button" data-index-indicator="VOL" class="active" aria-pressed="true">VOL</button><button type="button" data-index-indicator="MACD">MACD</button><button type="button" data-index-indicator="KDJ">KDJ</button><button type="button" data-index-indicator="RSI">RSI</button><button type="button" data-index-indicator="BIAS">BIAS</button><button type="button" data-index-indicator="CCI">CCI</button><button type="button" data-index-indicator="WR">WR</button>
     </div></div>
+  </div>
+  <div class="index-history-tools">
+    <span id="indexChartRange">近两个月 · 拖动图表查看历史</span>
+    <div><button type="button" id="indexChartEarlier">← 更早</button><button type="button" id="indexChartLater" disabled>更新一些</button><button type="button" id="indexChartLatest" disabled>回到最新</button></div>
   </div>
   <div class="index-chart-grid">
     <article class="index-chart-card" data-index-chart="1.000001">
@@ -39,7 +43,7 @@
       <div class="index-sub-head"><b id="idxSubTitle3">VOL 成交量</b><span id="idxSubValues3">--</span></div><div class="index-sub-chart" id="idxSub3"></div><small class="index-chart-foot" id="idxFoot3">等待数据来源</small>
     </article>
   </div>
-  <p class="index-chart-method">主图：红涨绿跌K线，叠加MA5/10/20/60；副图可切换VOL、MACD、KDJ、RSI、BIAS、CCI、WR。指数换手率与量比若数据源未提供则显示“--”，不以估算值冒充真实行情。K线为前复权历史数据，最新未收盘周期会随指数报价更新。</p>
+  <p class="index-chart-method">默认展示最近约两个月（日K约42个交易日）；拖动任一指数主图或副图横向移动，可同步查看更早历史；点击“回到最新”返回右端，按住 Ctrl 滚动鼠标滚轮可缩放显示根数。盘中指数报价独立约15秒刷新，更新最新日K的价格、最高/最低及行情源提供的成交量；并非交易所逐笔推送，具体以行情源延迟为准。主图叠加MA5/10/20/60，副图支持VOL、MACD、KDJ、RSI、BIAS、CCI、WR。</p>
 </section>
 <div class="heading" id="section-quality-summary"><div><h2>行情数据质量监控</h2><p>检查抓取时效、报价覆盖与各行情接口状态；缺失项不按零值处理</p></div><small id="qualityTime">等待首轮行情</small></div>
 <section class="quality-grid">
