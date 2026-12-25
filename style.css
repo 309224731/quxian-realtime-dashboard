@@ -148,3 +148,5 @@
 .breadth-feature{margin:10px 0 14px}
 .breadth-feature>.panel{display:block}
 .intraday-chart-panel{width:100%}
+
+.list-cap-note{display:block;margin:8px 0 2px;color:var(--muted);font-size:10px;line-height:1.5}

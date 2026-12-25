@@ -50,10 +50,10 @@
 </section>
 <section class="columns event-panels">
 <article class="panel"><h2>连板梯队</h2><p>按当前连续涨停天数分层，不按区间累计涨停次数分组。</p><div id="ladderRows" class="ladder-rows"><p class="empty-note">等待涨停池数据</p></div></article>
-<article class="panel"><h2>炸板股票</h2><p>显示当前炸板池个股及开板次数。</p><div id="brokenList"><p class="empty-note">等待炸板池数据</p></div></article>
+<article class="panel"><h2>炸板股票</h2><p>最多展示5只代表股票；炸板总数和炸板率仍按完整股池统计。</p><div id="brokenList"><p class="empty-note">等待炸板池数据</p></div></article>
 </section>
 <section class="columns event-panels">
-<article class="panel"><h2>连板股明细</h2><p>按连板高度排序，展示前20只。</p><div id="eventLimitUpList"><p class="empty-note">等待涨停池数据</p></div></article>
+<article class="panel"><h2>连板股明细</h2><p>最多展示5只连板股票；连板梯队数量与最高板统计不受影响。</p><div id="eventLimitUpList"><p class="empty-note">等待涨停池数据</p></div></article>
 <article class="panel"><h2>数据口径与状态</h2><p id="eventNote" class="data-note">连板和炸板数据尚未接入。</p><p class="data-note">昨日同期成交额仍需独立历史快照，暂不计算盘中同比。</p><p class="data-note">模拟交易：只记录观察，不连接券商，不自动下单。</p></article>
 </section>
 <div class="heading"><div><h2>昨日涨停反馈与连板晋级</h2><p>以昨日完整涨停池为样本，核对今日涨幅、开盘溢价与连板晋级</p></div><small id="previousFeedbackSource">等待历史样本</small></div>
@@ -69,7 +69,7 @@
 <article class="panel"><h2>连板晋级率</h2><p>昨日首板晋级二板、昨日二板晋级三板；只统计已核验结果。</p><div id="promotionRows" class="promotion-rows"><p class="empty-note">等待历史样本与今日涨停池</p></div></article>
 <article class="panel"><h2>昨日涨停股今日表现</h2><p>展示当前涨幅领先与落后样本，不构成个股推荐。</p><div id="previousStockRows"><p class="empty-note">等待有效行情匹配</p></div></article>
 </section>
-<div class="heading" id="section-market-lists"><div><h2>全A股涨跌榜</h2><p>全A股涨跌幅前列与后列，非个股推荐</p></div></div><section class="columns"><article class="panel"><h2>涨幅靠前</h2><div id="gainers"></div></article><article class="panel"><h2>跌幅靠前</h2><div id="losers"></div></article></section><section class="columns market-lists"><article class="panel"><div class="heading"><div><h2>涨停股票明细（估算）</h2><p>按板块规则及当前有效报价识别</p></div><b id="limitUpTotal">--</b></div><div id="limitUpList"></div></article><article class="panel"><div class="heading"><div><h2>跌停股票明细（估算）</h2><p>按板块规则及当前有效报价识别</p></div><b id="limitDownTotal">--</b></div><div id="limitDownList"></div></article></section>
+<div class="heading" id="section-market-lists"><div><h2>全A股涨跌榜</h2><p>全A股涨跌幅前列与后列，非个股推荐</p></div></div><section class="columns"><article class="panel"><h2>涨幅靠前 · 前5只</h2><div id="gainers"></div></article><article class="panel"><h2>跌幅靠前 · 前5只</h2><div id="losers"></div></article></section><section class="columns market-lists"><article class="panel"><div class="heading"><div><h2>涨停股票明细（估算）</h2><p>最多展示5只代表股票；上方总数按完整行情统计</p></div><b id="limitUpTotal">--</b></div><div id="limitUpList"></div></article><article class="panel"><div class="heading"><div><h2>跌停股票明细（估算）</h2><p>最多展示5只代表股票；上方总数按完整行情统计</p></div><b id="limitDownTotal">--</b></div><div id="limitDownList"></div></article></section>
 <div class="heading"><div><h2>板块结构与数据完整度</h2><p>分主板、创业板、科创板、北交所统计</p></div></div><article class="panel"><div id="boardStats"></div><p class="data-note">无涨跌幅限制新股：<strong id="noLimit">--</strong></p><p id="limitEstimateNote" class="data-note">涨跌停估算说明待更新</p></article>
 <section class="columns single-column" id="section-intraday"><article class="panel"><div class="heading"><div><h2 id="chartTitle">上证指数 · 分时走势</h2><p>1分钟K线 · 盘中更新</p></div><select id="indexSelect"><option value="1.000001">上证指数</option><option value="0.399001">深证成指</option><option value="0.399006">创业板指</option><option value="1.000688">科创50</option></select></div><div id="chart" class="chart">等待分时数据</div><small id="chartTime"></small></article></section>
 <div class="heading" id="section-stock"><div><h2>个股分时观察</h2><p>输入6位A股代码，查看1分钟价格、当日累计VWAP与近30分钟滚动VWAP</p></div></div><article class="panel"><form id="stockForm"><label for="stockCode">股票代码</label><input id="stockCode" inputmode="numeric" maxlength="6" placeholder="例如 600519"><button>查询个股</button></form><div id="stockResult">输入代码后查询个股分时与均价线。</div></article>

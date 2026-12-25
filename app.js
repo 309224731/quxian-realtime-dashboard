@@ -2,11 +2,15 @@ const $=id=>document.getElementById(id),fmt=(v,d=2)=>v===null||v===undefined||v=
 const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001",lastOverview=null;
 async function api(url){const r=await fetch(url,{cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok&&r.status!==206&&!(r.status===503&&d.status==="offline")){const e=d.error;throw Error(typeof e==="string"?e:e&&e.message?e.message+(e.code?" ("+e.code+")":""):"行情请求失败，HTTP "+r.status)}return d}
 function renderIndexes(a){$("indexes").innerHTML=a.map(x=>'<article><div class="idx-name">'+safe(x.name)+'</div><div class="price">'+fmt(x.price)+'</div><b class="'+cls(x.change)+'">'+pct(x.change)+'</b><div class="ma"><span>MA5<b>'+fmt(x.ma5)+'</b></span><span>MA10<b>'+fmt(x.ma10)+'</b></span><span>MA20<b>'+fmt(x.ma20)+'</b></span></div></article>').join("")}
-function rows(id,a){$(id).innerHTML=a.map(x=>'<div class="stock-row"><span>'+safe(x.f14)+'<small>'+safe(x.f12)+'</small></span><span>'+fmt(x.f2)+'</span><span class="'+cls(Number(x.f3))+'">'+pct(Number(x.f3))+'</span></div>').join("")||"暂无数据"}
+function rows(id,a){
+  const el=$(id),list=Array.isArray(a)?a.slice(0,5):[];
+  if(!list.length){el.textContent="暂无数据";return}
+  el.innerHTML=list.map(x=>'<div class="stock-row"><span>'+safe(x.f14)+'<small>'+safe(x.f12)+'</small></span><span>'+fmt(x.f2)+'</span><span class="'+cls(Number(x.f3))+'">'+pct(Number(x.f3))+'</span></div>').join("")+'<small class="list-cap-note">仅展示前 '+list.length+' 只；市场统计仍按完整股票池计算。</small>';
+}
 function limitRows(id,a){
-  const el=$(id);
-  if(!Array.isArray(a)||!a.length){el.innerHTML='<p class="empty-note">当前没有符合条件的有效报价股票，或数据暂缺。</p>';return}
-  el.innerHTML=a.map(x=>'<div class="limit-row"><span><b>'+safe(x.name)+'</b><small>'+safe(x.code)+(x.isST?' · ST':'')+'</small></span><span>'+safe(x.board)+'<small>'+fmt(x.limitPct,0)+'%幅度</small></span><span class="'+cls(Number(x.change))+'">'+pct(Number(x.change))+'</span></div>').join("");
+  const el=$(id),list=Array.isArray(a)?a.slice(0,5):[];
+  if(!list.length){el.innerHTML='<p class="empty-note">当前没有符合条件的有效报价股票，或数据暂缺。</p>';return}
+  el.innerHTML=list.map(x=>'<div class="limit-row"><span><b>'+safe(x.name)+'</b><small>'+safe(x.code)+(x.isST?' · ST':'')+'</small></span><span>'+safe(x.board)+'<small>'+fmt(x.limitPct,0)+'%幅度</small></span><span class="'+cls(Number(x.change))+'">'+pct(Number(x.change))+'</span></div>').join("")+'<small class="list-cap-note">仅展示前 '+list.length+' 只；涨跌停总数按完整行情统计。</small>';
 }
 function boardRows(id,a){
   const el=$(id);
@@ -17,11 +21,12 @@ function eventTime(v){return v?String(v):"--"}
 function eventStockRows(id,a,kind){
   const el=$(id);
   if(!Array.isArray(a)||!a.length){el.innerHTML='<p class="empty-note">当前股池暂无记录，或接口暂未返回数据。</p>';return}
-  el.innerHTML=a.slice(0,20).map(x=>{
+  const list=a.slice(0,5);
+  el.innerHTML=list.map(x=>{
     const sub=kind==="broken"?"开板 "+(x.breakCount===null?"有记录":Number(x.breakCount)+"次"):"连板 "+(x.streak===null?"--":Number(x.streak)+"板");
-    const time=kind==="broken"?"首封 "+eventTime(x.firstSealTime):"首封 "+eventTime(x.firstSealTime);
+    const time="首封 "+eventTime(x.firstSealTime);
     return '<div class="event-stock-row"><span><b>'+safe(x.name)+'</b><small>'+safe(x.code)+' · '+safe(x.board)+(x.isST?' · ST':'')+'</small></span><span><b class="'+cls(Number(x.change))+'">'+pct(x.change)+'</b><small>'+sub+'</small></span><span><small>'+time+'</small><small>封单 '+(x.sealAmount===null?'--':fmt(x.sealAmount/10000,0)+'万')+'</small></span></div>';
-  }).join("");
+  }).join("")+'<small class="list-cap-note">仅展示前 '+list.length+' 只；统计指标仍按完整股池计算。</small>';
 }
 function renderLimitEvents(e){
   const ids=["eventLimitUp","eventFirst","eventMulti","eventMax","eventBroken","eventBreakRate","eventBreakTimes","eventSource","ladderRows","brokenList","eventLimitUpList","eventNote"];
@@ -80,10 +85,10 @@ function renderPreviousLimitUp(d){
   $("prevCoverage").textContent=d.coveragePercent===null?"--":fmt(d.coveragePercent,1)+"% ("+Number(d.matchedCount||0)+"/"+Number(d.previousCount||0)+")";
   const tiers=Array.isArray(d.promotion)?d.promotion:[];
   $("promotionRows").innerHTML=tiers.length?tiers.map(x=>'<div class="promotion-row"><span><b>'+Number(x.fromBoard)+'板 → '+Number(x.toBoard)+'板</b><small>昨日符合 '+Number(x.eligible)+' 只 · 可核验 '+Number(x.known)+' 只</small></span><strong class="'+(x.rate===null?"flat":cls(x.rate-50))+'">'+(x.rate===null?"--":fmt(x.rate,1)+"%")+'</strong><small>晋级 '+Number(x.promoted)+' 只 · 覆盖 '+fmt(x.coveragePercent,1)+'%</small></div>').join(""):'<p class="empty-note">昨日对应连板层级没有足够样本，暂不计算晋级率。</p>';
-  const leaders=(d.leaders||[]).slice(0,5),leaderCodes=new Set(leaders.map(x=>x.code));
-  const laggards=(d.laggards||[]).filter(x=>!leaderCodes.has(x.code)).slice(0,5);
-  const stocks=leaders.concat(laggards);
-  $("previousStockRows").innerHTML=stocks.length?stocks.map(x=>'<div class="event-stock-row"><span><b>'+safe(x.name)+'</b><small>'+safe(x.code)+' · '+safe(x.board)+(x.isST?' · ST':'')+'</small></span><span><b class="'+cls(Number(x.change))+'">'+pct(x.change)+'</b><small>昨日 '+(x.streak===null?"连板未知":Number(x.streak)+"板")+'</small></span><span><small>开盘溢价 '+pct(x.openPremium)+'</small></span></div>').join(""):'<p class="empty-note">没有匹配到有效报价。</p>';
+  const leaders=(d.leaders||[]).slice(0,3),leaderCodes=new Set(leaders.map(x=>x.code));
+  const laggards=(d.laggards||[]).filter(x=>!leaderCodes.has(x.code)).slice(0,2);
+  const stocks=leaders.concat(laggards).slice(0,5);
+  $("previousStockRows").innerHTML=stocks.length?stocks.map(x=>'<div class="event-stock-row"><span><b>'+safe(x.name)+'</b><small>'+safe(x.code)+' · '+safe(x.board)+(x.isST?' · ST':'')+'</small></span><span><b class="'+cls(Number(x.change))+'">'+pct(x.change)+'</b><small>昨日 '+(x.streak===null?"连板未知":Number(x.streak)+"板")+'</small></span><span><small>开盘溢价 '+pct(x.openPremium)+'</small></span></div>').join("")+'<small class="list-cap-note">最多展示 5 只代表样本；整体反馈统计按可核验样本计算。</small>':'<p class="empty-note">没有匹配到有效报价。</p>';
 }
 
 function breadth(m){const ok=Number(m.total)>0;$("up").textContent=ok?Number(m.advances||0).toLocaleString():"--";$("down").textContent=ok?Number(m.declines||0).toLocaleString():"--";$("flat").textContent=ok?Number(m.unchanged||0).toLocaleString():"--";const t=Math.max(1,(m.advances||0)+(m.declines||0)+(m.unchanged||0));$("upbar").style.width=ok?100*m.advances/t+"%":"0%";$("flatbar").style.width=ok?100*m.unchanged/t+"%":"0%";$("downbar").style.width=ok?100*m.declines/t+"%":"0%";$("limits").textContent=ok?Number(m.limitUp||0).toLocaleString()+" / "+Number(m.limitDown||0).toLocaleString():"-- / --";$("stStats").textContent=ok?("ST "+m.stTotal+"只：涨 "+m.stAdvances+" / 跌 "+m.stDeclines+" / 平 "+m.stUnchanged):"--";$("count").textContent=ok?Number(m.quoteValidCount||m.total).toLocaleString()+" / "+Number(m.listedTotal||m.total).toLocaleString():"--";$("coverage").textContent=ok?fmt(m.listCoveragePercent??m.coveragePercent,1)+"%":"--";$("quoteCoverage").textContent=ok?fmt(m.quoteCoveragePercent,1)+"%":"--";$("amount").textContent=ok?fmt(m.amountYi,0)+" 亿元":"--";$("stListed").textContent=ok?Number(m.stListedTotal||0).toLocaleString()+" 只":"--";$("noLimit").textContent=ok?Number(m.noLimitCount||0).toLocaleString()+" 只":"--";$("limitEstimateNote").textContent=m.limitEstimateNote||"涨跌停为估算值，需结合交易规则核验";boardRows("boardStats",m.boardStats);limitRows("limitUpList",m.limitUpStocks);limitRows("limitDownList",m.limitDownStocks)}
