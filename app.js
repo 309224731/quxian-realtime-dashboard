@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),fmt=(v,d=2)=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?Number(v).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d}):"--",pct=v=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?(v>0?"+":"")+fmt(v)+"%":"--",cls=v=>v>0?"up":v<0?"down":"flat",safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001",lastOverview=null;
-let indexChartPeriod="day",indexChartIndicator="VOL",indexChartPayload=null,indexChartRequest=0,indexChartWindowSize=22,indexChartPanOffset=0,indexChartDrag=null;
+let indexChartPeriod="day",indexChartIndicator="VOL",indexChartPayload=null,indexChartRequest=0,indexChartWindowSize=42,indexChartPanOffset=0,indexChartDrag=null;
 const indicatorNames={VOL:"VOL 成交量",MACD:"MACD 指数平滑异同平均线",KDJ:"KDJ 随机指标",RSI:"RSI 相对强弱指标",BIAS:"BIAS 乖离率",CCI:"CCI 顺势指标",WR:"WR 威廉指标"};
 function avgWindow(values,n){return values.map((_,i)=>i+1<n?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)}
 function emaSeries(values,n){const out=[],k=2/(n+1);let prev=null;values.forEach(v=>{if(!Number.isFinite(v)){out.push(null);return}prev=prev===null?v:v*k+prev*(1-k);out.push(prev)});return out}
@@ -17,6 +17,13 @@ function calculateIndexIndicators(bars){
  const wr=bars.map((_,i)=>{if(i<13)return null;const hh=Math.max(...high.slice(i-13,i+1)),ll=Math.min(...low.slice(i-13,i+1));return hh===ll?-50:(hh-close[i])/(hh-ll)*-100});
  return {ma,volMa,dif,dea,macd,k,d,j,rsi,bias,cci,wr};
 }
+function indexChartDateLabel(value,period=indexChartPeriod){
+ const raw=String(value||"").trim(),digits=raw.replace(/\\D/g,"");
+ if(period==="month"&&digits.length>=6)return digits.slice(0,4)+"-"+digits.slice(4,6);
+ if(raw.length>=10)return raw.slice(5,10);
+ if(digits.length>=8)return digits.slice(4,6)+"-"+digits.slice(6,8);
+ return raw.slice(0,7);
+}
 function drawIndexMain(bars,t){
  const W=920,H=252,L=48,R=12,T=12,B=25,plotH=H-T-B,lows=bars.map(x=>Number(x.low)).filter(Number.isFinite),highs=bars.map(x=>Number(x.high)).filter(Number.isFinite),overlays=[5,10,20,60].flatMap(n=>t.ma[n].filter(Number.isFinite));
  let lo=Math.min(...lows,...overlays),hi=Math.max(...highs,...overlays);if(!Number.isFinite(lo)||!Number.isFinite(hi))return '<div class="chart-empty">K线数据不足</div>';const pad=(hi-lo)*.08||1;lo-=pad;hi+=pad;
@@ -25,7 +32,7 @@ function drawIndexMain(bars,t){
  bars.forEach((b,i)=>{const xx=x(i),o=Number(b.open),c=Number(b.close),h=Number(b.high),l=Number(b.low),up=c>=o,color=up?"#ff6678":"#27c58b";if([o,c,h,l].every(Number.isFinite)){svg+='<line x1="'+xx+'" y1="'+y(h)+'" x2="'+xx+'" y2="'+y(l)+'" stroke="'+color+'" stroke-width="1.4"/>';const top=y(Math.max(o,c)),height=Math.max(1,Math.abs(y(o)-y(c)));svg+='<rect x="'+(xx-bw/2)+'" y="'+top+'" width="'+bw+'" height="'+height+'" fill="'+color+'" fill-opacity="'+(up?".22":".82")+'" stroke="'+color+'"/>'}});
  const colors={5:"#f2c66d",10:"#e7edf7",20:"#b99aff",60:"#e58ab5"};
  [5,10,20,60].forEach(n=>{const pts=t.ma[n].map((v,i)=>Number.isFinite(v)?x(i)+","+y(v):null).filter(Boolean).join(" ");if(pts)svg+='<polyline points="'+pts+'" fill="none" stroke="'+colors[n]+'" stroke-width="1.5"/>'});
- [0,Math.floor((bars.length-1)/3),Math.floor((bars.length-1)*2/3),bars.length-1].forEach(i=>{if(i>=0&&bars[i])svg+='<text x="'+x(i)+'" y="'+(H-5)+'" fill="#8297b2" font-size="10" text-anchor="middle">'+safe((String(bars[i].time||"").length>=10?String(bars[i].time).slice(5,10):String(bars[i].time||"").slice(0,7)))+'</text>'});
+ [0,Math.floor((bars.length-1)/3),Math.floor((bars.length-1)*2/3),bars.length-1].forEach(i=>{if(i>=0&&bars[i])svg+='<text x="'+x(i)+'" y="'+(H-5)+'" fill="#8297b2" font-size="10" text-anchor="middle">'+safe(indexChartDateLabel(bars[i].time))+'</text>'});
  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="指数K线与四条移动平均线">'+svg+'</svg>';
 }
 function drawIndexSub(bars,t,kind){
@@ -77,8 +84,8 @@ function chartRangeText(){
  const item=indexChartPayload&&indexChartPayload.indexes&&indexChartPayload.indexes.find(x=>x.bars&&x.bars.length);
  if(!item)return "近两个月 · 拖动图表查看历史";
  const w=chartVisibleWindow(item.bars),first=w.bars[0],last=w.bars[w.bars.length-1];
- const defaults={day:"近1个月",week:"近6个月",month:"近2年"},periodName={day:"日K",week:"周K",month:"月K"};
- return "默认"+defaults[indexChartPeriod]+" · "+periodName[indexChartPeriod]+"显示 "+(first?first.time:"--")+" 至 "+(last?last.time:"--")+" · "+w.bars.length+"根";
+ const defaults={day:"近2个月",week:"近6个月",month:"近2年"},periodName={day:"日K",week:"周K",month:"月K"};
+ return "默认"+defaults[indexChartPeriod]+" · "+periodName[indexChartPeriod]+"显示 "+(first?indexChartDateLabel(first.time):"--")+" 至 "+(last?indexChartDateLabel(last.time):"--")+" · "+w.bars.length+"根";
 }
 function maxChartPanOffset(){
  const lengths=(indexChartPayload&&indexChartPayload.indexes||[]).map(x=>(x.bars||[]).length).filter(x=>x>0);
@@ -116,7 +123,7 @@ function renderIndexCharts(payload){
   $("idxMa"+i).innerHTML=[5,10,20,60].map(n=>'<span class="ma-color ma-'+n+'">MA'+n+' <b>'+fmt(visibleT.ma[n][visibleT.ma[n].length-1])+'</b></span>').join("");
   $("idxMain"+i).innerHTML=drawIndexMain(window.bars,visibleT);$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];
   $("idxSubValues"+i).textContent=latestIndicatorText(visibleT,indexChartIndicator);$("idxSub"+i).innerHTML=drawIndexSub(window.bars,visibleT,indexChartIndicator);
-  $("idxFoot"+i).textContent="数据源："+safe(item.source||"腾讯财经K线")+" · 历史缓存 "+bars.length+" 根 / 当前显示 "+window.bars.length+" 根 · "+safe(window.bars[0]?.time||"")+(window.bars.length>1?" 至 "+safe(window.bars[window.bars.length-1]?.time||""):"")+"；盘中报价约15秒更新。";
+  $("idxFoot"+i).textContent="数据源："+safe(item.source||"腾讯财经K线")+" · 历史缓存 "+bars.length+" 根 / 当前显示 "+window.bars.length+" 根 · "+safe(indexChartDateLabel(window.bars[0]?.time))+(window.bars.length>1?" 至 "+safe(indexChartDateLabel(window.bars[window.bars.length-1]?.time)):"")+"；盘中报价约15秒更新。";
  });
 }
 function updateIndexChartQuotes(indexes,quoteTimestamp){
@@ -142,7 +149,7 @@ function updateIndexChartQuotes(indexes,quoteTimestamp){
 function shanghaiTradeDateClient(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+p.month+p.day}
 function periodKeyClient(v,p){const d=String(v||"").replace(/\D/g,"").slice(0,8);if(p==="month")return d.slice(0,6);if(p==="week"&&d.length===8){const date=new Date(Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8)));date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));return date.toISOString().slice(0,10)}return d}
 async function loadIndexCharts(period){
- const nextPeriod=period||indexChartPeriod;if(nextPeriod!==indexChartPeriod){indexChartWindowSize=nextPeriod==="day"?22:nextPeriod==="week"?26:24;indexChartPanOffset=0}
+ const nextPeriod=period||indexChartPeriod;if(nextPeriod!==indexChartPeriod){indexChartWindowSize=nextPeriod==="day"?42:nextPeriod==="week"?26:24;indexChartPanOffset=0}
  indexChartPeriod=nextPeriod;const req=++indexChartRequest;
  document.querySelectorAll("[data-index-period]").forEach(b=>{const active=b.dataset.indexPeriod===indexChartPeriod;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
  $("indexChartStatus").textContent=({day:"日K",week:"周K",month:"月K"}[indexChartPeriod]||"K线")+" · 正在加载四大指数";
