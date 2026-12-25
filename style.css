@@ -175,3 +175,14 @@
 .index-chart-method{margin-top:11px!important;font-size:10px!important;line-height:1.6}.chart-empty{display:grid;place-items:center;height:100%;color:var(--muted);font-size:11px;text-align:center;padding:12px}
 @media(max-width:900px){.index-chart-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.index-chart-workbench{padding:10px}.index-chart-card{padding:10px}.index-toolbar-group{align-items:flex-start;flex-direction:column;gap:5px}.index-tabs button{padding:7px 9px}.index-main-chart{height:190px}.index-quote-stats{gap:6px}.index-quote-stats>div{flex-direction:column;gap:1px}.index-quote-stats b{text-align:left}}
+
+/* Two-month default window with synchronized history navigation */
+.index-history-tools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 12px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#0d1727}
+.index-history-tools>span{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.index-history-tools>div{display:flex;gap:6px;flex-wrap:wrap}
+.index-history-tools button{appearance:none;background:#172941;color:#c7d7eb;border:1px solid #344b68;border-radius:6px;padding:6px 10px;font:inherit;font-size:10px;cursor:pointer}
+.index-history-tools button:hover:not(:disabled){background:#214a78;border-color:#4b8ed4;color:#fff}
+.index-history-tools button:disabled{opacity:.38;cursor:not-allowed}
+.index-main-chart,.index-sub-chart{cursor:grab;touch-action:pan-y;user-select:none}
+.index-main-chart.dragging,.index-sub-chart.dragging{cursor:grabbing}
+@media(max-width:560px){.index-history-tools{align-items:flex-start;flex-direction:column}.index-history-tools button{padding:7px 9px}}
