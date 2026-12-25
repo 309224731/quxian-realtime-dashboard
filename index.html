@@ -75,5 +75,18 @@
 <article class="panel strategy-decision-panel"><div class="chart-heading"><b>模拟条件汇总</b><small>仅观察，不自动下单</small></div><b id="auditDecision" class="audit-decision">等待完整行情数据</b><p id="auditDecisionDetail">缺少关键数据时不生成加仓、减仓或观望交易信号。</p><div class="audit-rule-notes"><p><b>博主原始观点：</b>四指数MA5/10/20与前期震荡区间；成交额放大至少10%需结合指定历史K线强度；放量反包或低开下探反弹需满足相应前置条件。</p><p><b>量化代理：</b>盘中同期成交额变化用于辅助观察；AI实体反包采用严格实体覆盖定义；均不是已回测规则。</p><p><b>待接入：</b>前期震荡区间上沿、周五调整幅度的精确定义、完整日终全A成交额历史基准及样本外回测。</p></div></article>
 <div class="heading"><div><h2>策略研究与模拟交易</h2><p>仅保留尚未具备可靠数据基准的研究模块</p></div></div>
 <section class="strategies"><article><label>模拟交易</label><b>仅观察模式</b><p>不连接券商，不自动下单；策略信号需先核实数据。</p><small>运行约束 · 只模拟</small></article><article><label>策略历史回测</label><b class="warn">尚未接入</b><p>需要完整复权日线、交易规则和可复现的回测样本。</p><small>数据状态 · 不虚构回测</small></article><article><label>策略信号校验</label><b>独立判断</b><p>博主原始观点、量化假设和AI判断分别展示。</p><small>运行约束 · 不构成交易指令</small></article></section>
+<div class="heading"><div><h2>每日复盘档案</h2><p>记录当日判断、实际操作、风险偏差与下一交易日计划</p></div><small id="journalCount">本地保存</small></div>
+<section class="panel journal-panel">
+<form id="reviewForm" class="journal-form">
+<div class="journal-top-fields"><label>复盘日期<input id="reviewDate" type="date" required></label><label>市场状态<select id="reviewStance"><option value="观察">观察</option><option value="偏强">偏强</option><option value="震荡">震荡</option><option value="偏弱">偏弱</option><option value="主动防守">主动防守</option></select></label></div>
+<label>今日市场判断与主要依据<textarea id="reviewThesis" rows="3" maxlength="3000" placeholder="例如：四指数强弱、MA5/10/20位置、成交额变化、涨跌家数及情绪结构。"></textarea></label>
+<label>实际操作 / 模拟动作<textarea id="reviewAction" rows="2" maxlength="2000" placeholder="记录实际发生的操作；没有操作可写观望，不需要为了记录而交易。"></textarea></label>
+<div class="journal-two-col"><label>风险与判断偏差<textarea id="reviewRisk" rows="2" maxlength="2000" placeholder="记录预案与实际走势的差异、未满足的条件。"></textarea></label><label>下一交易日重点观察<textarea id="reviewNext" rows="2" maxlength="2000" placeholder="记录关键指数、区间、量能和待确认条件。"></textarea></label></div>
+<div class="journal-actions"><small>保存时自动附加最近一次成功获取的四指数、市场广度、情绪评分及策略核对摘要（如有）。同一日期再次保存会更新该日记录。</small><div><button type="submit">保存当日复盘</button><button id="importJournal" type="button" class="secondary">导入备份</button><button id="exportJournal" type="button" class="secondary">导出备份</button><input id="journalFile" type="file" accept="application/json,.json" hidden></div></div>
+<p id="journalStatus" class="data-note">记录仅保存在当前浏览器；建议定期导出备份。</p>
+</form>
+<div class="journal-list-heading"><b>最近复盘记录</b><small>显示最近8篇</small></div><div id="journalList" class="journal-list"><p class="empty-note">暂无复盘记录</p></div>
+</section>
+
 <div class="heading"><div><h2>个股分时观察</h2><p>输入6位A股代码，查看1分钟价格、当日累计VWAP与近30分钟滚动VWAP</p></div></div><article class="panel"><form id="stockForm"><label for="stockCode">股票代码</label><input id="stockCode" inputmode="numeric" maxlength="6" placeholder="例如 600519"><button>查询个股</button></form><div id="stockResult">输入代码后查询个股分时与均价线。</div></article>
 <footer><b>数据与风险说明</b><p>指数报价采用腾讯/新浪公开行情，沪深北A股列表采用新浪财经分页接口，页面每30秒轮询，不代表交易所逐笔实时。股票池覆盖率按接口公布总数核对；ST单独统计；涨跌停按板块规则及昨收价估算，N/C前缀无涨跌幅限制新股不计入。成交额仅汇总有效报价股票，缺少昨日同期基准时不显示同比。指数盘中均线不等同于收盘确认。</p><p>作者原始观点仅作策略研究；量化阈值属于工程化假设；AI判断不构成投资建议。系统不连接券商、不自动交易。</p><small id="updated">数据尚未更新</small></footer></main></div><script src="/app.js"></script></body></html>

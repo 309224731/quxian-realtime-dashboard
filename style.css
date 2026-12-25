@@ -116,3 +116,23 @@
 .quality-panel>.data-note{font-size:10px;line-height:1.65}
 @media(max-width:900px){.quality-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.quality-rows{grid-template-columns:1fr}}
 @media(max-width:560px){.quality-grid{gap:8px}.quality-card{padding:11px}.quality-card b{font-size:15px}.quality-panel{padding:12px}.quality-row{grid-template-columns:8px minmax(90px,1fr) auto}}
+
+.journal-panel{padding:16px 18px;margin:12px 0 18px}
+.journal-form{display:grid;gap:12px}
+.journal-form label{display:grid;gap:6px;font-size:11px;color:var(--muted)}
+.journal-form input,.journal-form select,.journal-form textarea{width:100%;background:#0d1727;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:9px 10px;font:inherit;font-size:12px;min-width:0}
+.journal-form textarea{resize:vertical;line-height:1.55}
+.journal-top-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:520px}
+.journal-two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.journal-actions{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.journal-actions>small{max-width:620px;color:var(--muted);font-size:10px;line-height:1.6}
+.journal-actions>div{display:flex;gap:8px;flex-wrap:wrap}
+.journal-list-heading{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:12px}
+.journal-list-heading small{color:var(--muted);font-size:10px}
+.journal-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.journal-entry{border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0}
+.journal-entry-head{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.journal-entry-head b{font-size:12px}.journal-entry-head span{font-size:10px;color:var(--amber)}
+.journal-entry p{font-size:11px;line-height:1.55;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.journal-entry small{color:var(--muted);font-size:10px}
+@media(max-width:560px){.journal-panel{padding:12px}.journal-top-fields,.journal-two-col,.journal-list{grid-template-columns:1fr}.journal-actions{align-items:flex-start}.journal-actions>div{width:100%}.journal-actions button{flex:1}}

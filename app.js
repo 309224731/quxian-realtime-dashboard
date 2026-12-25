@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id),fmt=(v,d=2)=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?Number(v).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d}):"--",pct=v=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?(v>0?"+":"")+fmt(v)+"%":"--",cls=v=>v>0?"up":v<0?"down":"flat",safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001";
+const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001",lastOverview=null;
 async function api(url){const r=await fetch(url,{cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok&&r.status!==206&&!(r.status===503&&d.status==="offline")){const e=d.error;throw Error(typeof e==="string"?e:e&&e.message?e.message+(e.code?" ("+e.code+")":""):"行情请求失败，HTTP "+r.status)}return d}
 function renderIndexes(a){$("indexes").innerHTML=a.map(x=>'<article><div class="idx-name">'+safe(x.name)+'</div><div class="price">'+fmt(x.price)+'</div><b class="'+cls(x.change)+'">'+pct(x.change)+'</b><div class="ma"><span>MA5<b>'+fmt(x.ma5)+'</b></span><span>MA10<b>'+fmt(x.ma10)+'</b></span><span>MA20<b>'+fmt(x.ma20)+'</b></span></div></article>').join("")}
 function rows(id,a){$(id).innerHTML=a.map(x=>'<div class="stock-row"><span>'+safe(x.f14)+'<small>'+safe(x.f12)+'</small></span><span>'+fmt(x.f2)+'</span><span class="'+cls(Number(x.f3))+'">'+pct(Number(x.f3))+'</span></div>').join("")||"暂无数据"}
@@ -445,7 +445,80 @@ function renderDataQualityError(error){
   $("qualityNote").textContent="未取得本轮行情总览；上一轮画面数据不能当作当前行情。";
 }
 
-async function refresh(){try{const d=await api("/api/market?type=overview");renderDataQuality(d);updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
+
+const REVIEW_KEY="quxian_daily_review_journal_v1";
+function normalizeReviewEntry(x){
+  if(!x||typeof x!=="object"||!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||"")))return null;
+  const clip=(v,n)=>String(v??"").slice(0,n);
+  const numeric=v=>v===null||v===undefined||v===""?null:Number.isFinite(Number(v))?Number(v):null;
+  const snap=x.snapshot&&typeof x.snapshot==="object"?x.snapshot:null;
+  let snapshot=null;
+  if(snap){
+    const arr=Array.isArray(snap.indexes)?snap.indexes.slice(0,4):[],sm=snap.market||{};
+    snapshot={
+      timestamp:clip(snap.timestamp,40),status:clip(snap.status,20),source:clip(snap.source,40),
+      indexes:arr.map(i=>({name:clip(i.name,20),price:numeric(i.price),change:numeric(i.change),ma5:numeric(i.ma5),ma10:numeric(i.ma10),ma20:numeric(i.ma20)})),
+      market:{advances:numeric(sm.advances),declines:numeric(sm.declines),unchanged:numeric(sm.unchanged),amountYi:numeric(sm.amountYi),quoteCoveragePercent:numeric(sm.quoteCoveragePercent),limitUp:numeric(sm.limitUp),limitDown:numeric(sm.limitDown)},
+      sentimentScore:clip(snap.sentimentScore,20),sentimentGrade:clip(snap.sentimentGrade,40),
+      auditDefense:clip(snap.auditDefense,60),auditVolume:clip(snap.auditVolume,60),auditEngulf:clip(snap.auditEngulf,80),auditPullback:clip(snap.auditPullback,80),auditDecision:clip(snap.auditDecision,120)
+    };
+  }
+  return {date:x.date,updatedAt:clip(x.updatedAt,40),stance:clip(x.stance,30),thesis:clip(x.thesis,3000),action:clip(x.action,2000),risk:clip(x.risk,2000),next:clip(x.next,2000),snapshot};
+}
+function readReviewJournal(){
+  try{const v=JSON.parse(localStorage.getItem(REVIEW_KEY)||"[]");return Array.isArray(v)?v.map(normalizeReviewEntry).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date)):[]}catch(e){return []}
+}
+function captureReviewSnapshot(){
+  const d=lastOverview;if(!d)return null;
+  const m=d.market||{};
+  return {timestamp:d.timestamp,status:d.status,source:d.source,indexes:(d.indexes||[]).map(x=>({name:x.name,price:x.price,change:x.change,ma5:x.ma5,ma10:x.ma10,ma20:x.ma20})),
+    market:{advances:m.advances,declines:m.declines,unchanged:m.unchanged,amountYi:m.amountYi,quoteCoveragePercent:m.quoteCoveragePercent,limitUp:m.limitUp,limitDown:m.limitDown},
+    sentimentScore:$("sentimentScore").textContent,sentimentGrade:$("sentimentGrade").textContent,
+    auditDefense:$("auditDefense").textContent,auditVolume:$("auditVolume").textContent,auditEngulf:$("auditEngulf").textContent,auditPullback:$("auditPullback").textContent,auditDecision:$("auditDecision").textContent};
+}
+function renderReviewJournal(){
+  const entries=readReviewJournal();
+  $("journalCount").textContent=entries.length+" 篇 · 当前浏览器本地保存";
+  $("journalList").innerHTML=entries.length?entries.slice(0,8).map(x=>'<article class="journal-entry"><div class="journal-entry-head"><b>'+safe(x.date)+'</b><span>'+safe(x.stance||"未标注")+'</span></div><p><b>盘面判断：</b>'+safe(x.thesis||"未填写")+'</p><p><b>操作记录：</b>'+safe(x.action||"未填写")+'</p><p><b>风险偏差：</b>'+safe(x.risk||"未填写")+'</p><small>保存于 '+safe(x.updatedAt||"时间未知")+(x.snapshot?" · 附带行情快照":" · 未附行情快照")+'</small></article>').join(""):'<p class="empty-note">还没有复盘记录。保存时会附加最近一次成功获取的行情摘要（如有）。</p>';
+}
+function saveReviewEntry(event){
+  event.preventDefault();
+  const date=$("reviewDate").value;
+  if(!date){$("journalStatus").textContent="请先选择复盘日期";return}
+  const entries=readReviewJournal(),existing=entries.find(x=>x.date===date);
+  const record=normalizeReviewEntry({date,updatedAt:new Date().toISOString(),stance:$("reviewStance").value,thesis:$("reviewThesis").value,action:$("reviewAction").value,risk:$("reviewRisk").value,next:$("reviewNext").value,snapshot:captureReviewSnapshot()});
+  if(!record){$("journalStatus").textContent="记录格式无效，未保存";return}
+  const merged=[record,...entries.filter(x=>x.date!==date)].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,365);
+  try{localStorage.setItem(REVIEW_KEY,JSON.stringify(merged));$("journalStatus").textContent=(existing?"已更新":"已保存")+" "+date+" 复盘记录"+(record.snapshot?" · 已附行情快照":" · 暂无行情快照");renderReviewJournal()}
+  catch(e){$("journalStatus").textContent="保存失败：浏览器本地存储空间不足或权限受限"}
+}
+function exportReviewJournal(){
+  const entries=readReviewJournal();
+  if(!entries.length){$("journalStatus").textContent="当前没有可导出的复盘记录";return}
+  const payload={schemaVersion:1,exportedAt:new Date().toISOString(),timezone:"Asia/Shanghai",entries};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="quxian-daily-review-"+new Date().toISOString().slice(0,10)+".json";
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
+async function importReviewJournal(file){
+  if(!file)return;
+  if(file.size>5*1024*1024)throw new Error("复盘备份超过5MB，无法导入。");
+  const payload=JSON.parse(await file.text());
+  if(!payload||payload.schemaVersion!==1||!Array.isArray(payload.entries))throw new Error("复盘备份格式不正确或版本不受支持。");
+  if(payload.entries.length>500)throw new Error("单次备份最多支持500篇复盘记录。");
+  const incoming=payload.entries.map(normalizeReviewEntry).filter(Boolean);
+  if(!incoming.length)throw new Error("备份中没有有效复盘记录。");
+  const byDate=new Map(readReviewJournal().map(x=>[x.date,x]));
+  let added=0,updated=0;
+  incoming.forEach(x=>{const old=byDate.get(x.date);if(!old)added++;else updated++;if(!old||String(x.updatedAt)>String(old.updatedAt))byDate.set(x.date,x)});
+  const merged=[...byDate.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,365);
+  try{localStorage.setItem(REVIEW_KEY,JSON.stringify(merged))}catch(e){throw new Error("浏览器本地存储空间不足或权限受限，未能导入。")}
+  $("journalStatus").textContent="导入完成 · 新增 "+added+" 篇 · 更新 "+updated+" 篇";
+  renderReviewJournal();
+}
+
+async function refresh(){try{const d=await api("/api/market?type=overview");lastOverview=d;renderDataQuality(d);updateIntradaySnapshots(d);renderIndexes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1"}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
 $("stockForm").addEventListener("submit",async e=>{
   e.preventDefault();const code=$("stockCode").value.trim();$("stockResult").textContent="正在查询…";
@@ -480,4 +553,11 @@ $("stockForm").addEventListener("submit",async e=>{
 $("exportSnapshots").addEventListener("click",exportIntradaySnapshots);
 $("importSnapshots").addEventListener("click",()=>$("snapshotFile").click());
 $("snapshotFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await importIntradaySnapshots(file)}catch(err){$("snapshotStatus").textContent="备份导入失败";$("snapshotStatus").style.color="var(--amber)";$("snapshotNote").textContent=err.message||"无法读取备份文件。"}finally{e.target.value=""}});
+
+$("reviewForm").addEventListener("submit",saveReviewEntry);
+$("exportJournal").addEventListener("click",exportReviewJournal);
+$("importJournal").addEventListener("click",()=> $("journalFile").click());
+$("journalFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await importReviewJournal(file)}catch(err){$("journalStatus").textContent=err.message||"复盘备份导入失败"}finally{e.target.value=""}});
+$("reviewDate").value=shanghaiClock(Date.now()).date;
+renderReviewJournal();
 function clock(){$("clock").textContent=new Date().toLocaleTimeString("zh-CN",{hour12:false})}clock();setInterval(clock,1000);refresh();setInterval(()=>{if(!document.hidden)refresh()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
