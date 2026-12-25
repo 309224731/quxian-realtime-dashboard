@@ -461,7 +461,7 @@ async function probe() {
   return {timestamp:new Date().toISOString(),tests};
 }
 async function indexCharts(period) {
-  const config={day:240,week:160,month:60};
+  const config={day:600,week:160,month:60};
   if(!Object.prototype.hasOwnProperty.call(config,period))throw new Error("无效K线周期");
   const jobs=await Promise.allSettled([getIndexQuotes(),tencentQuote(IDX.map(x=>x.symbol)),...IDX.map(x=>tencentKline(x.symbol,period,config[period]))]);
   const primary=jobs[0].status==="fulfilled"?jobs[0].value:null;
@@ -702,8 +702,18 @@ export default async function handler(req,res) {
     const type=String(req.query.type||"overview");
     if(type==="probe")return res.status(200).json(await probe());
     if(type==="overview"){const d=await overview();return res.status(d.status==="online"?200:d.status==="partial"?206:503).json(d);}
+    if(type==="indexQuotes"){
+      const result=await getIndexQuotes(),quotes=result.quotes||{};
+      const indexes=IDX.map(item=>{
+        const q=quotes[item.symbol]||{};
+        return {code:item.symbol.slice(2),name:item.name,price:q.f2??null,change:q.f3??null,changeValue:q.f4??null,
+          open:q.f17??null,high:q.f15??null,low:q.f16??null,prevClose:q.f18??null,amount:q.f6??null,volume:q.f5??null,
+          turnoverRate:null,volumeRatio:null};
+      });
+      return res.status(200).json({indexes,source:result.source,timestamp:new Date().toISOString()});
+    }
     if(type==="indexCharts"){
-      const period=String(req.query.period||"month");
+      const period=String(req.query.period||"day");
       return res.status(200).json(await indexCharts(period));
     }
     if(type==="intraday"){
