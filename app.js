@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),fmt=(v,d=2)=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?Number(v).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d}):"--",pct=v=>v===null||v===undefined||v===""?"--":Number.isFinite(Number(v))?(v>0?"+":"")+fmt(v)+"%":"--",cls=v=>v>0?"up":v<0?"down":"flat",safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const names={"1.000001":"上证指数","0.399001":"深证成指","0.399006":"创业板指","1.000688":"科创50"};let secid="1.000001",lastOverview=null;
-let indexChartPeriod="month",indexChartIndicator="VOL",indexChartPayload=null,indexChartRequest=0;
+let indexChartPeriod="day",indexChartIndicator="VOL",indexChartPayload=null,indexChartRequest=0,indexChartWindowSize=42,indexChartPanOffset=0,indexChartDrag=null;
 const indicatorNames={VOL:"VOL 成交量",MACD:"MACD 指数平滑异同平均线",KDJ:"KDJ 随机指标",RSI:"RSI 相对强弱指标",BIAS:"BIAS 乖离率",CCI:"CCI 顺势指标",WR:"WR 威廉指标"};
 function avgWindow(values,n){return values.map((_,i)=>i+1<n?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)}
 function emaSeries(values,n){const out=[],k=2/(n+1);let prev=null;values.forEach(v=>{if(!Number.isFinite(v)){out.push(null);return}prev=prev===null?v:v*k+prev*(1-k);out.push(prev)});return out}
@@ -59,10 +59,48 @@ function latestIndicatorText(t,kind){
  if(kind==="BIAS")return "BIAS6 "+last(t.bias[6])+"% · BIAS12 "+last(t.bias[12])+"% · BIAS24 "+last(t.bias[24])+"%";
  if(kind==="CCI")return "CCI14 "+last(t.cci);return "WR14 "+last(t.wr);
 }
+function chartVisibleWindow(bars){
+ const end=Math.max(0,bars.length-1-indexChartPanOffset),start=Math.max(0,end-indexChartWindowSize+1);
+ return {start,end,bars:bars.slice(start,end+1)};
+}
+function sliceIndexIndicators(t,start,end){
+ const out={};
+ Object.entries(t).forEach(([key,value])=>{
+  if(Array.isArray(value))out[key]=value.slice(start,end+1);
+  else if(value&&typeof value==="object"){
+   out[key]={};Object.entries(value).forEach(([sub,series])=>{out[key][sub]=Array.isArray(series)?series.slice(start,end+1):series});
+  }else out[key]=value;
+ });
+ return out;
+}
+function chartRangeText(){
+ const item=indexChartPayload&&indexChartPayload.indexes&&indexChartPayload.indexes.find(x=>x.bars&&x.bars.length);
+ if(!item)return "近两个月 · 拖动图表查看历史";
+ const w=chartVisibleWindow(item.bars),first=w.bars[0],last=w.bars[w.bars.length-1];
+ return "显示 "+(first?first.time:"--")+" 至 "+(last?last.time:"--")+" · "+w.bars.length+"根";
+}
+function maxChartPanOffset(){
+ const lengths=(indexChartPayload&&indexChartPayload.indexes||[]).map(x=>(x.bars||[]).length).filter(x=>x>0);
+ return lengths.length?Math.max(0,Math.min(...lengths)-indexChartWindowSize):0;
+}
+function updateIndexChartControls(){
+ const range=$("indexChartRange");if(range)range.textContent=chartRangeText()+" · 拖动看历史，Ctrl+滚轮缩放";
+ const older=$("indexChartEarlier"),later=$("indexChartLater"),latest=$("indexChartLatest");
+ if(older)older.disabled=indexChartPanOffset>=maxChartPanOffset();
+ if(later)later.disabled=indexChartPanOffset<=0;
+ if(latest)latest.disabled=indexChartPanOffset===0;
+}
+function isShanghaiMarketOpen(){
+ const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Shanghai",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+ if(p.weekday==="Sat"||p.weekday==="Sun")return false;
+ const m=Number(p.hour)*60+Number(p.minute);
+ return (m>=570&&m<=690)||(m>=780&&m<=900);
+}
 function renderIndexCharts(payload){
  if(!payload||!Array.isArray(payload.indexes))return;
  const label={day:"日K",week:"周K",month:"月K"}[payload.period]||"K线";
- $("indexChartStatus").textContent=label+" · "+payload.indexes.filter(x=>x.bars&&x.bars.length).length+"/4 指数K线可用 · "+new Date(payload.timestamp).toLocaleTimeString("zh-CN");
+ updateIndexChartControls();
+ $("indexChartStatus").textContent=label+" · "+payload.indexes.filter(x=>x.bars&&x.bars.length).length+"/4 指数K线可用 · "+chartRangeText()+" · "+new Date(payload.timestamp).toLocaleTimeString("zh-CN");
  payload.indexes.forEach((item,i)=>{
   const bars=Array.isArray(item.bars)?item.bars:[],q=item.quote||{},last=bars[bars.length-1]||{};
   $("idxPrice"+i).textContent=fmt(q.price);
@@ -72,26 +110,29 @@ function renderIndexCharts(payload){
   const amount=Number.isFinite(Number(q.amount))?Number(q.amount):Number.isFinite(Number(last.amount))?Number(last.amount):null;
   const stats=[["开盘",q.open,0],["最高",q.high,0],["最低",q.low,0],["换手率",q.turnoverRate,1],["成交额",amount===null?null:amount/1e8,2],["量比",q.volumeRatio,0]];
   $("idxStats"+i).innerHTML=stats.map((v,j)=>'<div title="'+(j===3||j===5?"指数行情源未提供该字段，不作推算":"")+'"><span>'+v[0]+'</span><b>'+(v[1]===null||v[1]===undefined?"--":j===3?fmt(v[1],2)+"%":j===4?fmt(v[1],2)+"亿":fmt(v[1],2))+'</b></div>').join("");
-  if(bars.length<2){$("idxMain"+i).innerHTML='<div class="chart-empty">'+safe(item.error&&item.error.message||"K线数据暂不可用")+'</div>';$("idxSub"+i).innerHTML="";$("idxMa"+i).textContent="均线样本不足";$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];$("idxSubValues"+i).textContent="--";$("idxFoot"+i).textContent="行情源："+safe(item.source||"未知");return}
-  const t=calculateIndexIndicators(bars);
+  if(bars.length<2){$("idxMain"+i).innerHTML='<div class="chart-empty">'+safe(item.error&&item.error.message||"K线数据不足")+'</div>';$("idxSub"+i).innerHTML="";$("idxMa"+i).textContent="均线样本不足";$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];$("idxSubValues"+i).textContent="--";$("idxFoot"+i).textContent="行情源："+safe(item.source||"未知");return}
+  const t=calculateIndexIndicators(bars),window=chartVisibleWindow(bars),visibleT=sliceIndexIndicators(t,window.start,window.end);
   $("idxMa"+i).innerHTML=[5,10,20,60].map(n=>'<span class="ma-color ma-'+n+'">MA'+n+' <b>'+fmt(t.ma[n][t.ma[n].length-1])+'</b></span>').join("");
-  $("idxMain"+i).innerHTML=drawIndexMain(bars,t);$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];
-  $("idxSubValues"+i).textContent=latestIndicatorText(t,indexChartIndicator);$("idxSub"+i).innerHTML=drawIndexSub(bars,t,indexChartIndicator);
-  $("idxFoot"+i).textContent="数据源："+safe(item.source||"腾讯财经K线")+" · "+bars.length+" 根 · 最新 "+safe(last.time||"日期未知")+"；指数换手率/量比缺失时显示 --。";
+  $("idxMain"+i).innerHTML=drawIndexMain(window.bars,visibleT);$("idxSubTitle"+i).textContent=indicatorNames[indexChartIndicator];
+  $("idxSubValues"+i).textContent=latestIndicatorText(t,indexChartIndicator);$("idxSub"+i).innerHTML=drawIndexSub(window.bars,visibleT,indexChartIndicator);
+  $("idxFoot"+i).textContent="数据源："+safe(item.source||"腾讯财经K线")+" · 历史缓存 "+bars.length+" 根 / 当前显示 "+window.bars.length+" 根 · "+safe(window.bars[0]?.time||"")+(window.bars.length>1?" 至 "+safe(window.bars[window.bars.length-1]?.time||""):"")+"；盘中报价约15秒更新。";
  });
 }
-function updateIndexChartQuotes(indexes){
+function updateIndexChartQuotes(indexes,quoteTimestamp){
  if(!indexChartPayload||!Array.isArray(indexes))return;
  const byCode=new Map(indexes.map(x=>[String(x.code||""),x]));
  indexChartPayload.indexes.forEach(item=>{
   const o=byCode.get(item.code);if(!o)return;
-  item.quote={...(item.quote||{}),price:o.price,change:o.change,changeValue:o.changeValue,open:o.open,high:o.high,low:o.low,amount:o.amount??item.quote?.amount,volume:o.volume??item.quote?.volume,turnoverRate:o.turnoverRate??item.quote?.turnoverRate,volumeRatio:o.volumeRatio??item.quote?.volumeRatio,timestamp:lastOverview&&lastOverview.timestamp};
-  const bars=item.bars||[],last=bars[bars.length-1],d=String(last&&last.time||"").replace(/\D/g,"").slice(0,8),date=shanghaiTradeDateClient();
-  if(last&&d&&periodKeyClient(d,indexChartPeriod)===periodKeyClient(date,indexChartPeriod)&&Number.isFinite(Number(o.price))){
+  item.quote={...(item.quote||{}),price:o.price,change:o.change,changeValue:o.changeValue,open:o.open,high:o.high,low:o.low,amount:o.amount??item.quote?.amount,volume:o.volume??item.quote?.volume,turnoverRate:o.turnoverRate??item.quote?.turnoverRate,volumeRatio:o.volumeRatio??item.quote?.volumeRatio,timestamp:quoteTimestamp||(lastOverview&&lastOverview.timestamp)||new Date().toISOString()};
+  const bars=item.bars||(item.bars=[]),last=bars[bars.length-1],d=String(last&&last.time||"").replace(/\D/g,"").slice(0,8),date=shanghaiTradeDateClient();
+  const samePeriod=last&&d&&periodKeyClient(d,indexChartPeriod)===periodKeyClient(date,indexChartPeriod);
+  if(samePeriod&&Number.isFinite(Number(o.price))){
    last.close=Number(o.price);if(Number.isFinite(Number(o.open)))last.open=Number(o.open);
    if(Number.isFinite(Number(o.high)))last.high=Math.max(Number(last.high)||Number(o.high),Number(o.high),Number(o.price));
    if(Number.isFinite(Number(o.low)))last.low=Math.min(Number(last.low)||Number(o.low),Number(o.low),Number(o.price));
    if(Number.isFinite(Number(o.amount)))last.amount=Number(o.amount);if(Number.isFinite(Number(o.volume)))last.volume=Number(o.volume);last.intraday=true;
+  }else if(indexChartPeriod==="day"&&isShanghaiMarketOpen()&&Number.isFinite(Number(o.price))&&[o.open,o.high,o.low].every(v=>Number.isFinite(Number(v)))){
+   bars.push({time:date,open:Number(o.open),close:Number(o.price),high:Number(o.high),low:Number(o.low),amount:Number.isFinite(Number(o.amount))?Number(o.amount):null,volume:Number.isFinite(Number(o.volume))?Number(o.volume):null,intraday:true});
   }
  });
  renderIndexCharts(indexChartPayload);
@@ -99,10 +140,11 @@ function updateIndexChartQuotes(indexes){
 function shanghaiTradeDateClient(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+p.month+p.day}
 function periodKeyClient(v,p){const d=String(v||"").replace(/\D/g,"").slice(0,8);if(p==="month")return d.slice(0,6);if(p==="week"&&d.length===8){const date=new Date(Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8)));date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));return date.toISOString().slice(0,10)}return d}
 async function loadIndexCharts(period){
- indexChartPeriod=period||indexChartPeriod;const req=++indexChartRequest;
+ const nextPeriod=period||indexChartPeriod;if(nextPeriod!==indexChartPeriod){indexChartWindowSize=42;indexChartPanOffset=0}
+ indexChartPeriod=nextPeriod;const req=++indexChartRequest;
  document.querySelectorAll("[data-index-period]").forEach(b=>{const active=b.dataset.indexPeriod===indexChartPeriod;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
  $("indexChartStatus").textContent=({day:"日K",week:"周K",month:"月K"}[indexChartPeriod]||"K线")+" · 正在加载四大指数";
- try{const d=await api("/api/market?type=indexCharts&period="+encodeURIComponent(indexChartPeriod));if(req!==indexChartRequest)return;indexChartPayload=d;if(lastOverview&&Array.isArray(lastOverview.indexes))updateIndexChartQuotes(lastOverview.indexes);else renderIndexCharts(d)}
+ try{const d=await api("/api/market?type=indexCharts&period="+encodeURIComponent(indexChartPeriod));if(req!==indexChartRequest)return;indexChartPayload=d;indexChartPanOffset=Math.min(indexChartPanOffset,maxChartPanOffset());if(lastOverview&&Array.isArray(lastOverview.indexes))updateIndexChartQuotes(lastOverview.indexes,lastOverview.timestamp);else renderIndexCharts(d)}
  catch(e){if(req!==indexChartRequest)return;$("indexChartStatus").textContent="K线数据暂不可用";[0,1,2,3].forEach(i=>{$("idxMain"+i).innerHTML='<div class="chart-empty">'+safe(e.message)+'</div>';$("idxFoot"+i).textContent="等待下一轮重试"})}
 }
 
@@ -630,6 +672,24 @@ async function importReviewJournal(file){
 }
 
 async function refresh(){try{const d=await api("/api/market?type=overview");lastOverview=d;renderDataQuality(d);updateIntradaySnapshots(d);updateIndexChartQuotes(d.indexes||[]);breadth(d.market||{});renderLimitEvents(d.limitEvents||null);renderPreviousLimitUp(d.previousLimitUpFeedback||null);renderSentimentScore(d);$("limitUpTotal").textContent=Number(d.market&&d.market.limitUp||0)+" 只";$("limitDownTotal").textContent=Number(d.market&&d.market.limitDown||0)+" 只";if(d.status!=="offline"){strategy(d);marketStructure(d)}renderStrategyAudit(d);rows("gainers",d.market.leaders||[]);rows("losers",d.market.laggards||[]);const quotePct=Number(d.market&&d.market.quoteCoveragePercent);$("status").textContent=d.status==="online"?"● 全市场数据已连接 · 有效报价 "+(Number.isFinite(quotePct)?quotePct.toFixed(1):"--")+"%":d.status==="delayed"?"● 备用延迟行情（非实时）":d.status==="partial"?"● 部分行情可用（覆盖未完整）":"● 行情源连接失败";$("status").style.color=d.status==="online"?"#27c58b":d.status==="partial"||d.status==="delayed"?"#e9b45c":"#ff6678";const failed=(d.diagnostics||[]).filter(x=>!x.ok).map(x=>x.source+": "+(x.error&&x.error.message||(x.failedPages&&x.failedPages.length?"分页重试失败："+x.failedPages.join(","):(x.missing!==undefined?"缺少 "+x.missing+" 只，重复 "+(x.duplicates||0)+" 只":"请求失败"))));$("updated").textContent=failed.length?"接口诊断："+failed.join("；"):"抓取时间："+new Date(d.timestamp).toLocaleString("zh-CN");{const chartOk=await loadChart(secid);if(chartOk)$("chart").dataset.loaded="1";if(!indexChartPayload||indexChartPayload.period!==indexChartPeriod)await loadIndexCharts(indexChartPeriod)}}catch(e){renderDataQualityError(e);$("status").textContent="● 行情暂不可用";$("status").style.color="#ff6678";$("updated").textContent="请求失败："+e.message}}
+function initIndexChartNavigation(){
+ const earlier=$("indexChartEarlier"),later=$("indexChartLater"),latest=$("indexChartLatest");
+ if(earlier)earlier.addEventListener("click",()=>{indexChartPanOffset=Math.min(maxChartPanOffset(),indexChartPanOffset+Math.max(8,Math.round(indexChartWindowSize*.65)));renderIndexCharts(indexChartPayload)});
+ if(later)later.addEventListener("click",()=>{indexChartPanOffset=Math.max(0,indexChartPanOffset-Math.max(8,Math.round(indexChartWindowSize*.65)));renderIndexCharts(indexChartPayload)});
+ if(latest)latest.addEventListener("click",()=>{indexChartPanOffset=0;renderIndexCharts(indexChartPayload)});
+ document.querySelectorAll(".index-main-chart,.index-sub-chart").forEach(el=>{
+  if(el.dataset.historyDragReady==="1")return;el.dataset.historyDragReady="1";
+  el.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;indexChartDrag={pointerId:e.pointerId,startX:e.clientX,startOffset:indexChartPanOffset};el.classList.add("dragging");try{el.setPointerCapture(e.pointerId)}catch(_){}});
+  el.addEventListener("pointermove",e=>{if(!indexChartDrag||indexChartDrag.pointerId!==e.pointerId)return;const dx=e.clientX-indexChartDrag.startX;if(Math.abs(dx)<6)return;const step=Math.max(1,el.clientWidth/Math.max(1,indexChartWindowSize));const offset=Math.max(0,Math.min(maxChartPanOffset(),indexChartDrag.startOffset+Math.round(-dx/step)));if(offset!==indexChartPanOffset){indexChartPanOffset=offset;renderIndexCharts(indexChartPayload)}});
+  const stop=()=>{indexChartDrag=null;el.classList.remove("dragging")};el.addEventListener("pointerup",stop);el.addEventListener("pointercancel",stop);el.addEventListener("lostpointercapture",stop);
+  el.addEventListener("wheel",e=>{if(!e.ctrlKey)return;e.preventDefault();const next=Math.max(20,Math.min(120,indexChartWindowSize+(e.deltaY>0?6:-6)));if(next!==indexChartWindowSize){indexChartWindowSize=next;indexChartPanOffset=Math.min(indexChartPanOffset,maxChartPanOffset());renderIndexCharts(indexChartPayload)}},{passive:false});
+ });
+}
+initIndexChartNavigation();
+async function refreshIndexQuotes(){
+ if(!indexChartPayload||!isShanghaiMarketOpen())return;
+ try{const d=await api("/api/market?type=indexQuotes");updateIndexChartQuotes(d.indexes||[],d.timestamp)}catch(e){const status=$("indexChartStatus");if(status)status.title="指数实时刷新暂不可用："+e.message}
+}
 $("indexSelect").addEventListener("change",e=>loadChart(e.target.value));
 document.querySelectorAll("[data-index-period]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.indexPeriod!==indexChartPeriod)loadIndexCharts(b.dataset.indexPeriod)}));
 document.querySelectorAll("[data-index-indicator]").forEach(b=>b.addEventListener("click",()=>{indexChartIndicator=b.dataset.indexIndicator;document.querySelectorAll("[data-index-indicator]").forEach(x=>{const active=x.dataset.indexIndicator===indexChartIndicator;x.classList.toggle("active",active);x.setAttribute("aria-pressed",String(active))});if(indexChartPayload)renderIndexCharts(indexChartPayload)}));
@@ -673,4 +733,4 @@ $("importJournal").addEventListener("click",()=> $("journalFile").click());
 $("journalFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await importReviewJournal(file)}catch(err){$("journalStatus").textContent=err.message||"复盘备份导入失败"}finally{e.target.value=""}});
 $("reviewDate").value=shanghaiClock(Date.now()).date;
 renderReviewJournal();
-function clock(){$("clock").textContent=new Date().toLocaleTimeString("zh-CN",{hour12:false})}clock();setInterval(clock,1000);refresh();setInterval(()=>{if(!document.hidden)refresh()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+function clock(){$("clock").textContent=new Date().toLocaleTimeString("zh-CN",{hour12:false})}clock();setInterval(clock,1000);refresh();setInterval(()=>{if(!document.hidden)refresh()},30000);setInterval(()=>{if(!document.hidden)refreshIndexQuotes()},15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){refresh();refreshIndexQuotes()}});
